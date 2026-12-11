@@ -1,0 +1,47 @@
+# Packaging for `npm run dist` (installer) and `npm run dist:dir` (unpacked folder).
+appId: app.xxpang.editor
+productName: xxpang
+copyright: Copyright © 2026 xxpang
+
+directories:
+  buildResources: build
+  output: dist
+
+# Reuse the Electron runtime that `npm install` already downloaded.
+electronDist: node_modules/electron/dist
+
+# Only the built app; production dependencies (chokidar, yaml) are added automatically.
+files:
+  - out/**
+  - package.json
+asar: true
+# PlantUML runs as a separate Java process, so its jar stays outside the asar.
+extraResources:
+  - from: resources/plantuml
+    to: plantuml
+  # pdf.js assets for the PDF reader plugin (served by the xxpang-asset protocol).
+  - from: node_modules/pdfjs-dist/cmaps
+    to: pdfjs/cmaps
+  - from: node_modules/pdfjs-dist/standard_fonts
+    to: pdfjs/standard_fonts
+  - from: node_modules/pdfjs-dist/wasm
+    to: pdfjs/wasm
+  - from: node_modules/pdfjs-dist/iccs
+    to: pdfjs/iccs
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: build/icon.png
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: xxpang
+  artifactName: ${productName} Setup ${version}.${ext}
+  # Settings in %APPDATA%\xxpang are yours; uninstalling never deletes them.
+  deleteAppDataOnUninstall: false

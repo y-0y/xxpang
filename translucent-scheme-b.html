@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>方案 B · Windows 11 原生 Mica 系统通透 + 悬浮玻璃顶栏</title>
+<style>
+  :root {
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+    --font-mono: "SF Mono", "Cascadia Code", Consolas, monospace;
+    /* Simulated Windows 11 desktop wallpaper behind the app window */
+    --wp: radial-gradient(circle at 18% 22%, #62b6a5 0%, transparent 48%),
+          radial-gradient(circle at 82% 28%, #8bb4f8 0%, transparent 50%),
+          radial-gradient(circle at 52% 88%, #d7e8b5 0%, transparent 54%),
+          linear-gradient(135deg, #2d5c64 0%, #4d7fa8 55%, #7ea98e 100%);
+    /* Mica frosted veil: softly tints chrome from wallpaper, hides all crisp detail */
+    --mica-veil: rgba(246, 249, 251, 0.78);
+    --paper-bg: #fcfdfc;
+    --paper-edge: rgba(255, 255, 255, 0.9);
+    --paper-shadow: 0 2px 10px -4px rgba(15, 28, 36, 0.08), 0 0 0 1px rgba(15, 28, 36, 0.05);
+    --ink: #1e2724;
+    --ink-2: #50605a;
+    --ink-3: #64736d;
+    --accent: #2c6e49;
+    --accent-soft: rgba(44, 110, 73, 0.13);
+    --glass-fill: rgba(252, 253, 252, 0.72);
+    --glass-pill: rgba(255, 255, 255, 0.74);
+    --glass-border: rgba(20, 34, 28, 0.10);
+    --glass-shine: rgba(255, 255, 255, 0.85);
+    --code-bg: #f3f6f4;
+    --sep: rgba(20, 34, 28, 0.09);
+  }
+
+  .stage[data-wp="sky"] {
+    --wp: radial-gradient(circle at 20% 20%, #7bc6ff 0%, transparent 50%),
+          radial-gradient(circle at 80% 30%, #99a7ff 0%, transparent 52%),
+          radial-gradient(circle at 45% 85%, #d6ebff 0%, transparent 55%),
+          linear-gradient(135deg, #356eb8 0%, #63a4e6 55%, #a8cfff 100%);
+  }
+  .stage[data-wp="sunset"] {
+    --wp: radial-gradient(circle at 22% 24%, #f7b07c 0%, transparent 52%),
+          radial-gradient(circle at 80% 35%, #d98cb8 0%, transparent 52%),
+          radial-gradient(circle at 50% 88%, #f8d8a8 0%, transparent 55%),
+          linear-gradient(135deg, #9d5c6b 0%, #d48872 52%, #e6b88a 100%);
+  }
+  .stage[data-mode="dark"] {
+    --mica-veil: rgba(22, 26, 32, 0.80);
+    --paper-bg: #1b1f25;
+    --paper-edge: rgba(255, 255, 255, 0.08);
+    --paper-shadow: 0 4px 16px -6px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.07);
+    --ink: #e5eaf0;
+    --ink-2: #9ea9b6;
+    --ink-3: #8a95a3;
+    --accent: #7ec49b;
+    --accent-soft: rgba(126, 196, 155, 0.16);
+    --glass-fill: rgba(27, 31, 37, 0.72);
+    --glass-pill: rgba(44, 51, 61, 0.74);
+    --glass-border: rgba(255, 255, 255, 0.11);
+    --glass-shine: rgba(255, 255, 255, 0.11);
+    --code-bg: #15191e;
+    --sep: rgba(255, 255, 255, 0.09);
+  }
+
+  /* Accessibility: Reduce Transparency fallback */
+  .stage.reduced-trans {
+    --mica-veil: #eff2f5;
+  }
+  .stage[data-mode="dark"].reduced-trans {
+    --mica-veil: #181c21;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; font-family: var(--font-ui); }
+
+  .stage {
+    max-width: 1080px;
+    margin: 0 auto;
+    color: var(--ink);
+  }
+
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--paper-bg) 92%, var(--accent) 4%);
+    border: 1px solid var(--sep);
+  }
+  .meta-title { display: flex; flex-direction: column; gap: 2px; }
+  .meta-title strong { font-size: 14px; font-weight: 650; color: var(--ink); }
+  .meta-title span { font-size: 12px; color: var(--ink-2); }
+  .btns { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 999px;
+    border: 1px solid var(--glass-border);
+    background: var(--glass-pill);
+    color: var(--ink);
+    font: 500 12px/1 var(--font-ui);
+    cursor: pointer;
+  }
+  .chip.on {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .stage[data-mode="dark"] .chip.on { color: #12171a; }
+
+  /* Simulated Windows 11 Desktop Canvas */
+  .desktop {
+    position: relative;
+    padding: 20px;
+    border-radius: 16px;
+    overflow: hidden;
+    background: var(--wp);
+    transition: background 320ms ease;
+  }
+  .desktop-label {
+    position: absolute;
+    left: 26px;
+    bottom: 6px;
+    font-size: 10.5px;
+    color: rgba(255, 255, 255, 0.85);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+    letter-spacing: 0.02em;
+    pointer-events: none;
+  }
+
+  /* Mica App Window */
+  .window {
+    position: relative;
+    display: flex;
+    height: 468px;
+    border-radius: 13px;
+    overflow: hidden;
+    /* Simulated Windows 11 Mica: massive ambient blur + translucent veil */
+    background: var(--mica-veil);
+    backdrop-filter: blur(60px) saturate(1.8);
+    -webkit-backdrop-filter: blur(60px) saturate(1.8);
+    box-shadow:
+      0 24px 60px -16px rgba(0, 0, 0, 0.34),
+      0 0 0 1px rgba(255, 255, 255, 0.45),
+      inset 0 1px 0 var(--glass-shine);
+    transition: background 240ms ease;
+  }
+  .stage[data-mode="dark"] .window {
+    box-shadow:
+      0 26px 64px -16px rgba(0, 0, 0, 0.65),
+      0 0 0 1px rgba(255, 255, 255, 0.14),
+      inset 0 1px 0 var(--glass-shine);
+  }
+  .stage.reduced-trans .window {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .ribbon {
+    width: 42px;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 10px 0 12px;
+    gap: 6px;
+  }
+  .r-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    color: var(--ink-2);
+    font-size: 14px;
+  }
+  .r-btn.active {
+    background: var(--glass-pill);
+    color: var(--accent);
+    box-shadow: 0 1px 2px rgba(0,0,0,0.06), inset 0 1px 0 var(--glass-shine);
+  }
+  .r-spacer { flex: 1; }
+
+  .sidebar {
+    width: 184px;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    padding: 10px 8px 10px 4px;
+    gap: 4px;
+  }
+  .side-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 8px 8px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--ink-2);
+  }
+  .mica-badge {
+    padding: 2px 6px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 600;
+    background: var(--glass-pill);
+    color: var(--accent);
+    border: 1px solid var(--glass-border);
+  }
+  .tree-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 28px;
+    padding: 0 9px;
+    border-radius: 7px;
+    font-size: 12.5px;
+    color: var(--ink-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .tree-item.indent { padding-left: 22px; }
+  .tree-item.active {
+    background: var(--glass-pill);
+    color: var(--ink);
+    font-weight: 600;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.07), inset 0 1px 0 var(--glass-shine);
+  }
+
+  /* Pure Opaque Document Card floating above Mica chrome */
+  .main-wrap {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    padding: 8px 8px 8px 0;
+  }
+  .paper {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--paper-bg);
+    box-shadow: var(--paper-shadow), inset 0 1px 0 var(--paper-edge);
+  }
+
+  .toolbar {
+    position: absolute;
+    inset: 0 0 auto 0;
+    z-index: 4;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 12px;
+    background: linear-gradient(
+      to bottom,
+      var(--glass-fill) 0%,
+      color-mix(in srgb, var(--paper-bg) 45%, transparent) 80%,
+      transparent 100%
+    );
+    backdrop-filter: blur(14px) saturate(1.3);
+    -webkit-backdrop-filter: blur(14px) saturate(1.3);
+  }
+  .toolbar::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -14px;
+    height: 14px;
+    background: linear-gradient(to bottom, color-mix(in srgb, var(--paper-bg) 50%, transparent), transparent);
+    pointer-events: none;
+  }
+
+  .tab-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 27px;
+    padding: 0 11px;
+    border-radius: 999px;
+    background: var(--glass-pill);
+    border: 1px solid var(--glass-border);
+    box-shadow: 0 1px 2px rgba(0,0,0,0.06), inset 0 1px 0 var(--glass-shine);
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .seg-pill {
+    display: inline-flex;
+    padding: 2px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--ink) 6%, transparent);
+    gap: 2px;
+  }
+  .seg-item {
+    height: 23px;
+    padding: 0 9px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    font-size: 11.5px;
+    color: var(--ink-2);
+  }
+  .seg-item.on {
+    background: var(--paper-bg);
+    color: var(--ink);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.08);
+  }
+
+  .doc-scroll {
+    height: 100%;
+    overflow-y: auto;
+    padding: 56px 32px 40px;
+  }
+  .doc h1 {
+    margin: 0 0 8px;
+    font-size: 23px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .h1-rule { width: 42px; height: 3px; border-radius: 3px; background: var(--accent); margin-bottom: 14px; }
+  .doc p { margin: 0 0 13px; font-size: 14px; line-height: 1.72; }
+  .callout {
+    margin: 14px 0;
+    padding: 12px 14px;
+    border-radius: 9px;
+    background: var(--accent-soft);
+    border-left: 3px solid var(--accent);
+    font-size: 13px;
+    line-height: 1.65;
+  }
+  .code-card {
+    margin: 14px 0;
+    padding: 12px 14px;
+    border-radius: 9px;
+    background: var(--code-bg);
+    border: 1px solid var(--sep);
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    line-height: 1.65;
+  }
+  .statusbar {
+    position: absolute;
+    inset: auto 0 0 0;
+    height: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 14px;
+    font-size: 11px;
+    color: var(--ink-3);
+    background: linear-gradient(to top, var(--paper-bg) 72%, transparent);
+    pointer-events: none;
+  }
+
+  @media (max-width: 640px) {
+    .desktop { padding: 10px; }
+    .sidebar { display: none; }
+    .doc-scroll { padding: 52px 18px 34px; }
+  }
+</style>
+</head>
+<body>
+<div class="stage" id="stage" data-mode="light" data-wp="forest">
+  <div class="controls">
+    <div class="meta-title">
+      <strong>方案 B · 系统原生通透（Windows 11 Mica 桌面借光 + 实底清晰正文）</strong>
+      <span>背景图片为「无」时，侧栏与外框轻透桌面冷暖光影，正文卡片保持 100% 干净锐利</span>
+    </div>
+    <div class="btns">
+      <button class="chip on" data-wpbtn="forest" onclick="setWp('forest')">桌面：晨光森林</button>
+      <button class="chip" data-wpbtn="sky" onclick="setWp('sky')">桌面：晴空海面</button>
+      <button class="chip" data-wpbtn="sunset" onclick="setWp('sunset')">桌面：暖日云霞</button>
+      <button class="chip" id="btn-rt" onclick="toggleReduced()">降低透明度降级</button>
+      <button class="chip" id="btn-mode" onclick="toggleMode()">切换深色</button>
+    </div>
+  </div>
+
+  <div class="desktop">
+    <div class="window">
+      <div class="ribbon" aria-hidden="true">
+        <div class="r-btn">◧</div>
+        <div class="r-btn active">▤</div>
+        <div class="r-btn">◎</div>
+        <div class="r-btn">⌘</div>
+        <div class="r-spacer"></div>
+        <div class="r-btn">⚙</div>
+      </div>
+
+      <div class="sidebar">
+        <div class="side-head"><span>笔记库</span><span class="mica-badge">Mica 微透</span></div>
+        <div class="tree-item">▸ 矩阵分析</div>
+        <div class="tree-item indent active">窗口通透设计.md</div>
+        <div class="tree-item indent">线性方程组.md</div>
+        <div class="tree-item">▸ 阅读摘录</div>
+        <div class="tree-item indent">Material 层次笔记.md</div>
+        <div class="tree-item indent">排版规范.md</div>
+      </div>
+
+      <div class="main-wrap">
+        <div class="paper">
+          <div class="toolbar">
+            <span class="tab-pill">窗口通透设计.md</span>
+            <div class="seg-pill">
+              <span class="seg-item">编辑</span>
+              <span class="seg-item on">阅读</span>
+              <span class="seg-item">源码</span>
+            </div>
+          </div>
+
+          <div class="doc-scroll">
+            <div class="doc">
+              <h1>无图时的「系统通透」</h1>
+              <div class="h1-rule"></div>
+              <p>点一下上面三个「桌面壁纸」按钮，观察左侧 <strong>Ribbon 和侧边栏</strong> 的颜色变化：没有出现任何干扰视线的壁纸图案，却像一块温润的白玉磨砂玻璃，隐约承接了桌面的青绿、晴蓝或暖霞光感。</p>
+
+              <div class="callout">
+                <strong>外围通透，正文清晰：</strong>依据 Apple HIG <code>materials.md</code> 与 <code>liquid-glass.md</code>，系统通透只作用于功能壳层（侧栏、工具栏、弹窗），右侧正文纸面保持纯净不透明，文字对比度始终锁定在 WCAG AAA（&gt; 13:1）。
+              </div>
+
+              <div class="code-card">// Electron Windows 11 原生一行开启（跟随系统「降低透明度」自动降级）
+new BrowserWindow({
+  backgroundMaterial: 'mica',   // Windows 11 原生 Mica
+  vibrancy: 'sidebar'           // macOS 原生侧栏毛玻璃
+})</div>
+
+              <p>在「设置 › 背景与玻璃」中，选中「无」后不再灰掉全部开关，而是提供<strong>「纯色实底 / 系统通透（Mica）」</strong>切换——不挑图、不杂乱，打开软件天然自带呼吸感。</p>
+            </div>
+          </div>
+
+          <div class="statusbar">
+            <span>已保存 · 背景：系统通透 (Mica)</span>
+            <span>第 8 行 · 312 字</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <span class="desktop-label">模拟 Windows 11 桌面壁纸（Mica 仅采集环境光色，不透出锐利图案）</span>
+  </div>
+</div>
+
+<script>
+  const stage = document.getElementById('stage');
+  function setWp(wp) {
+    stage.dataset.wp = wp;
+    document.querySelectorAll('[data-wpbtn]').forEach((b) => b.classList.toggle('on', b.dataset.wpbtn === wp));
+  }
+  function toggleReduced() {
+    const on = stage.classList.toggle('reduced-trans');
+    document.getElementById('btn-rt').classList.toggle('on', on);
+  }
+  function toggleMode() {
+    const dark = stage.dataset.mode === 'dark';
+    stage.dataset.mode = dark ? 'light' : 'dark';
+    document.getElementById('btn-mode').textContent = dark ? '切换深色' : '切换浅色';
+  }
+</script>
+</body>
+</html>

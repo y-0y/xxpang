@@ -1,0 +1,292 @@
+/*
+ * Base layer, in the spirit of macOS: system type at 13px, hairline
+ * separators, 6px control radii, translucent popovers. Colors come only from
+ * theme tokens (theme/tokens.ts).
+ */
+:root {
+  --font-ui: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI',
+    'PingFang SC', 'Microsoft YaHei UI', sans-serif;
+  --font-editor: var(--font-ui);
+  --font-code: 'SF Mono', 'Cascadia Code', Consolas, monospace;
+  --editor-font-size: 16px;
+  --editor-line-height: 1.6;
+  --editor-width: 1280px;
+
+  /* Text column: centered by default; .align-left fills the window from the left. */
+  --editor-pad-left: max(40px, calc((100% - var(--editor-width)) / 2));
+  --editor-pad-right: max(40px, calc((100% - var(--editor-width)) / 2));
+
+  --titlebar-height: 40px;
+  --statusbar-height: 24px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --ease: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --duration-fast: 120ms;
+  --duration-medium: 200ms;
+
+  /* Fallback palette until the theme is applied. */
+  --bg-primary: #ffffff;
+  --text-primary: #1d1d1f;
+}
+
+:root.align-left {
+  --editor-pad-left: 44px;
+  --editor-pad-right: 44px;
+}
+
+@media (max-width: 900px) {
+  :root .main {
+    --editor-pad-left: 16px;
+    --editor-pad-right: 16px;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+body {
+  font-family: var(--font-ui);
+  font-size: 13px;
+  letter-spacing: -0.003em;
+  color: var(--text-primary);
+  background: var(--bg-primary);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+input {
+  font: inherit;
+}
+
+kbd {
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 0;
+}
+
+::selection {
+  background: var(--selection);
+}
+
+/* Thin, unobtrusive scrollbars. */
+::-webkit-scrollbar {
+  width: 11px;
+  height: 11px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar);
+  background-clip: content-box;
+  border: 3px solid transparent;
+  border-radius: 11px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-hover);
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* macOS push buttons. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 76px;
+  height: 28px;
+  padding: 0 14px;
+  border: none;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  color: var(--text-primary);
+  background: var(--bg-elevated);
+  box-shadow:
+    0 0 0 0.5px var(--border-control),
+    var(--shadow-control);
+  cursor: default;
+}
+
+.btn:active:not(:disabled) {
+  background: var(--bg-active);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+}
+
+.btn.primary {
+  color: var(--text-on-accent);
+  background: var(--accent);
+  box-shadow: var(--shadow-control);
+}
+
+.btn.primary:active:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  background: transparent;
+  transition: background-color var(--duration-fast) var(--ease);
+}
+
+.icon-btn:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+/* Inactive window appearance (multi-window focus cue, like macOS). */
+.app.inactive :is(.toolbar .tab, .toolbar .group:not(.unavailable), .toolbar .more, .ribbon .tool) {
+  opacity: 0.62;
+  transition: opacity var(--duration-fast) var(--ease);
+}
+
+.app.inactive .toolbar .tab.selected {
+  background: var(--bg-hover);
+}
+
+/* Shared translucent material for popovers, menus and sheets. */
+.material {
+  background: var(--bg-popover);
+  backdrop-filter: blur(30px) saturate(1.8);
+  box-shadow: var(--shadow-popover);
+}
+
+/* Theme switch cross-fade (see theme/tokens.ts). */
+/* Theme switches cross-fade as one GPU snapshot (theme/transition.ts). */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 180ms;
+  animation-timing-function: var(--ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
+  }
+}
+
+/*
+ * Background image + frosted glass (theme/backdrop.ts). The app becomes
+ * transparent over the picture; each panel blurs what lies behind it.
+ */
+:root.has-backdrop .app {
+  position: relative;
+  z-index: 1;
+  background: transparent !important;
+}
+
+:root.has-backdrop :is(.ribbon, .sidebar, .notes-surface, .toolbar, .statusbar, .outline),
+:root.has-backdrop.has-glass-content .main {
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.5);
+}
+
+/* Inner layers stay clear when content glass is active so the tint applies once. */
+:root.has-backdrop.has-glass-content :is(.main .cm-editor, .main .welcome) {
+  background: transparent !important;
+}
+
+/* Controls and sticky headers inside glass panels stay light and readable. */
+:root.has-backdrop .sidebar .filter {
+  background: color-mix(in srgb, var(--bg-elevated) 60%, transparent);
+}
+
+/* Small sidebar text keeps its shape over bright parts of the picture. */
+:root.has-backdrop .sidebar {
+  text-shadow: var(--glass-text-shadow);
+}
+
+/* Accessibility: Reduce Transparency drops blur and restores opaque panels. */
+@media (prefers-reduced-transparency: reduce) {
+  .material,
+  :root.has-backdrop :is(.ribbon, .sidebar, .notes-surface, .toolbar, .main, .statusbar, .outline) {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  .material {
+    background: var(--bg-elevated) !important;
+  }
+
+  :root.has-backdrop .app {
+    background: var(--bg-primary) !important;
+  }
+
+  :root.has-backdrop .backdrop {
+    display: none !important;
+  }
+
+  :root.has-backdrop :is(.ribbon, .sidebar, .notes-surface) {
+    background: var(--bg-sidebar-solid, var(--bg-sidebar)) !important;
+  }
+
+  :root.has-backdrop .toolbar {
+    background: var(--bg-toolbar-solid, var(--bg-toolbar)) !important;
+  }
+
+  :root.has-backdrop :is(.main, .statusbar, .outline) {
+    background: var(--bg-primary-solid, var(--bg-primary)) !important;
+  }
+}
+
+/* Accessibility: Increase Contrast strengthens separators, controls, and focus. */
+@media (prefers-contrast: more) {
+  :root {
+    --separator: var(--border-strong);
+    --border-subtle: var(--border-primary);
+    --border-control: var(--border-strong);
+  }
+
+  .material {
+    backdrop-filter: none !important;
+    background: var(--bg-elevated) !important;
+    box-shadow:
+      0 0 0 1.5px var(--border-strong),
+      0 8px 24px rgba(0, 0, 0, 0.25);
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 1px;
+  }
+}

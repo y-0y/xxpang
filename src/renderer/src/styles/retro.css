@@ -1,0 +1,581 @@
+/*
+ * Retro chrome, after the Retroma Obsidian theme. Active only for themes
+ * that carry a `retro` palette (applyTokens sets data-look="retro"): the
+ * window becomes a colored frame holding grooved, rounded panels, and
+ * buttons and tabs are raised with an outline and inset shading lit from
+ * the upper left. Colors come only from the --retro-* theme tokens.
+ */
+:root[data-look='retro'] {
+  --retro-radius: 10px;
+  /* Retroma's 3px bevel at 135 degrees: shade lower right, light upper left. */
+  --retro-raised: inset -2px -2px 0 var(--retro-shade), inset 2px 2px 0 var(--retro-shine);
+  --retro-pressed: inset 2px 2px 0 var(--retro-shade), inset -2px -2px 0 var(--retro-shine);
+}
+
+/* Frame and panels. */
+:root[data-look='retro'] .app,
+:root[data-look='retro'] .ribbon,
+:root[data-look='retro'] .toolbar {
+  background: var(--retro-frame);
+  border: none;
+}
+
+:root[data-look='retro'] .sidebar,
+:root[data-look='retro'] .notes-surface,
+:root[data-look='retro'] .main,
+:root[data-look='retro'] .outline {
+  border: 4px groove var(--retro-groove);
+  border-radius: var(--retro-radius);
+}
+
+:root[data-look='retro'] .sidebar {
+  margin: 8px 0 8px 2px;
+}
+
+:root[data-look='retro'] .notes-panel .titlebar {
+  border: none;
+  background: transparent;
+}
+
+:root[data-look='retro'] .notes-surface {
+  margin: 0 0 calc(var(--statusbar-height) + 8px) 4px;
+}
+
+:root[data-look='retro'] .main {
+  margin: 0 8px 8px;
+  overflow: hidden;
+}
+
+:root[data-look='retro'] .outline {
+  margin: 0 8px 8px 0;
+  overflow: hidden;
+}
+
+/*
+ * With a background image the window itself is see-through, so the frame
+ * between the panels would show the picture. Each panel paints the frame
+ * around itself instead: an outline (it follows the rounded corners), cut
+ * to the panel's own margins so it never covers the toolbar or the ribbon.
+ * It is wider than any margin so its rounded outer corners still reach the
+ * square corners where two gaps meet.
+ */
+:root[data-look='retro'].has-backdrop :is(.sidebar, .notes-surface, .main, .outline, .statusbar) {
+  outline: 16px solid var(--retro-frame);
+}
+
+:root[data-look='retro'].has-backdrop .sidebar {
+  clip-path: inset(-8px -8px -8px -2px);
+}
+
+:root[data-look='retro'].has-backdrop .notes-surface {
+  clip-path: inset(-8px -8px -8px -4px);
+}
+
+:root[data-look='retro'].has-backdrop :is(.main, .outline) {
+  clip-path: inset(0 -8px -8px -8px);
+}
+
+:root[data-look='retro'].has-backdrop .statusbar {
+  clip-path: inset(-8px -8px -4px -8px);
+}
+
+/* The notes card starts below the title bar and ends above the status bar: frame there too. */
+:root[data-look='retro'].has-backdrop .notes-panel .titlebar {
+  background: var(--retro-frame);
+}
+
+:root[data-look='retro'].has-backdrop .notes-panel {
+  background: linear-gradient(var(--retro-frame) 0 0) bottom / 100% calc(var(--statusbar-height) + 8px) no-repeat;
+}
+
+:root[data-look='retro'] .statusbar {
+  height: calc(var(--statusbar-height) - 4px);
+  margin: 0 8px 4px;
+  padding-inline: 10px;
+  border-radius: 6px;
+  color: var(--retro-status-text);
+  background: var(--retro-status-bg);
+}
+
+:root[data-look='retro'] .statusbar .badge {
+  color: inherit;
+  background: color-mix(in srgb, var(--retro-status-text) 7%, transparent);
+}
+
+:root[data-look='retro'] .statusbar .warn {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline var(--warning);
+  text-underline-offset: 2px;
+}
+
+/* Raised buttons. */
+:root[data-look='retro'] :is(.ribbon .tool, .sidebar .mini, .notes-panel .new) {
+  border: 1px solid var(--retro-outline);
+  border-radius: 6px;
+  color: var(--text-primary);
+  background: var(--retro-button);
+  box-shadow: var(--retro-raised);
+}
+
+:root[data-look='retro'] :is(.ribbon .tool, .toolbar .tool, .toolbar .strip-arrow, .sidebar .mini, .notes-panel .new):hover:not(:disabled) {
+  color: var(--text-primary);
+  background: var(--retro-button-hover);
+}
+
+:root[data-look='retro'] :is(.ribbon .tool, .toolbar .tool, .toolbar .strip-arrow, .sidebar .mini, .notes-panel .new):active:not(:disabled),
+:root[data-look='retro'] .ribbon .tool.on {
+  background: var(--retro-button-pressed);
+  box-shadow: var(--retro-pressed);
+}
+
+:root[data-look='retro'] .ribbon .tool.on {
+  color: var(--accent);
+}
+
+:root[data-look='retro'] .ribbon .tools {
+  gap: 6px;
+}
+
+:root[data-look='retro'] .toolbar .tools {
+  gap: 8px;
+}
+
+:root[data-look='retro'] .toolbar :is(.tool, .strip-arrow):not(:disabled):not(.on) {
+  color: var(--text-primary);
+}
+
+/* Give the mode selector a shared surface; leave secondary commands on the frame. */
+:root[data-look='retro'] .toolbar .modes {
+  border: 1px solid color-mix(in srgb, var(--retro-outline) 30%, transparent);
+  border-radius: 7px;
+}
+
+:root[data-look='retro'] .toolbar .modes .segment.on {
+  color: var(--text-primary);
+  background: var(--bg-primary);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--retro-outline) 55%, transparent);
+}
+
+/* Tabs: the open document's tab is a raised card on the frame. */
+:root[data-look='retro'] .toolbar .tab {
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--text-primary);
+}
+
+/* Other open documents: a faint outline, so each title reads as a tab. */
+:root[data-look='retro'] .toolbar .tab:not(.selected) {
+  border-color: color-mix(in srgb, var(--retro-outline) 28%, transparent);
+}
+
+:root[data-look='retro'] .toolbar .tab::after {
+  display: none;
+}
+
+:root[data-look='retro'] .toolbar .tab:hover {
+  background: color-mix(in srgb, var(--retro-button) 55%, transparent);
+}
+
+:root[data-look='retro'] .toolbar .tab.selected {
+  border-color: var(--retro-outline);
+  background: var(--bg-primary);
+  box-shadow: inset 2px 2px 0 var(--retro-shine);
+}
+
+/* Sidebar: the selected page tab stays pressed in. */
+:root[data-look='retro'] .sidebar .view-tab[aria-selected='true'] {
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--retro-frame) 55%, var(--retro-button));
+  box-shadow: var(--retro-pressed);
+}
+
+/* Search: each match is a small outlined card under its file. */
+:root[data-look='retro'] .sidebar .search-panel .match {
+  margin-block: 4px;
+  border: 1px solid color-mix(in srgb, var(--retro-outline) 45%, transparent);
+  background: var(--bg-primary);
+}
+
+/* Sidebar: the file actions sit in a tray tinted like the window frame. */
+:root[data-look='retro'] .sidebar .tree-tools {
+  gap: 8px;
+  padding: 7px;
+  border: 1px solid color-mix(in srgb, var(--retro-outline) 35%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--retro-frame) 40%, var(--bg-sidebar));
+}
+
+/* Sidebar: inset filter field. */
+:root[data-look='retro'] .sidebar .filter {
+  background: var(--retro-button);
+  box-shadow: inset 0 0 0 1px var(--retro-outline), var(--retro-pressed);
+}
+
+/* Notes timeline: each date group has its own rail and paper selection. */
+:root[data-look='retro'] .notes-panel .search {
+  margin-bottom: 8px;
+  padding-inline: 11px;
+  border-radius: 999px;
+  border-color: var(--separator);
+  background: color-mix(in srgb, var(--bg-primary) 75%, transparent);
+}
+
+:root[data-look='retro'] .notes-panel .search:focus-within {
+  border-color: var(--accent);
+  background: var(--bg-primary);
+}
+
+:root[data-look='retro'] .notes-panel .note-group {
+  --timeline-color: var(--accent);
+  --timeline-gutter: 17px;
+  position: relative;
+  margin-bottom: 8px;
+  padding: 2px 0 2px var(--timeline-gutter);
+}
+
+:root[data-look='retro'] .notes-panel .note-group[data-period='今天'] {
+  --timeline-color: var(--danger);
+}
+
+:root[data-look='retro'] .notes-panel .note-group[data-period='昨天'] {
+  --timeline-color: var(--warning);
+}
+
+:root[data-look='retro'] .notes-panel .note-group::before {
+  content: '';
+  position: absolute;
+  inset: 18px auto 2px 5px;
+  width: 1.5px;
+  background: color-mix(in srgb, var(--timeline-color) 32%, var(--separator));
+  pointer-events: none;
+}
+
+:root[data-look='retro'] .notes-panel .group {
+  position: relative;
+  width: fit-content;
+  margin: 0 0 5px calc(-1 * var(--timeline-gutter));
+  padding: 1px 8px 1px 6px;
+  border: 1px solid color-mix(in srgb, var(--timeline-color) 30%, transparent);
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--timeline-color);
+  background: color-mix(in srgb, var(--timeline-color) 13%, var(--bg-primary));
+}
+
+:root[data-look='retro'] .notes-panel .group::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+:root[data-look='retro'] .notes-panel .note-group[data-period='置顶'] .group::before,
+:root[data-look='retro'] .notes-panel .note + .note::before {
+  display: none;
+}
+
+:root[data-look='retro'] .notes-panel .note {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'title date' 'preview preview';
+  align-items: baseline;
+  gap: 3px 8px;
+  padding: 7px 9px;
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+
+:root[data-look='retro'] .notes-panel .note + .note {
+  margin-top: 4px;
+}
+
+:root[data-look='retro'] .notes-panel .note:hover {
+  background: color-mix(in srgb, var(--bg-primary) 56%, transparent);
+}
+
+:root[data-look='retro'] .notes-panel .note.selected {
+  border-color: color-mix(in srgb, var(--timeline-color) 45%, transparent);
+  background: var(--bg-primary);
+  box-shadow: 0 2px 6px -2px rgb(0 0 0 / 22%);
+}
+
+:root[data-look='retro'] .notes-panel .note::after {
+  content: '';
+  position: absolute;
+  inset: 12px auto auto calc(1px - var(--timeline-gutter));
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid color-mix(in srgb, var(--timeline-color) 68%, var(--text-secondary));
+  border-radius: 50%;
+  background: var(--bg-sidebar);
+  pointer-events: none;
+}
+
+:root[data-look='retro'] .notes-panel .note.selected::after {
+  border-color: var(--timeline-color);
+  background: var(--timeline-color);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--timeline-color) 22%, transparent);
+}
+
+:root[data-look='retro'] .notes-panel .meta {
+  display: contents;
+}
+
+:root[data-look='retro'] .notes-panel .title {
+  grid-area: title;
+  font-size: 13px;
+}
+
+:root[data-look='retro'] .notes-panel .note.selected .title {
+  color: color-mix(in srgb, var(--timeline-color) 48%, var(--text-primary));
+  font-weight: 700;
+}
+
+:root[data-look='retro'] .notes-panel .date {
+  grid-area: date;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+:root[data-look='retro'] .notes-panel .note.selected .date {
+  color: var(--timeline-color);
+  font-weight: 600;
+}
+
+:root[data-look='retro'] .notes-panel .preview {
+  grid-area: preview;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+/* Inline code gets Retroma's outlined chip. */
+:root[data-look='retro'] .cm-lp-inline-code {
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--md-code) 40%, transparent);
+}
+
+/*
+ * Archive sleeves share the existing 15-color Retroma palette. The file
+ * tree stays flat: the rows between a folder and its last child draw the
+ * sleeve, and a folder with no visible children draws its own bottom edge.
+ */
+:root[data-look='retro'] {
+  --folder-l: 0.48;
+  --folder-c: 0.135;
+}
+
+:root[data-look='retro'][data-appearance='dark'] {
+  --folder-l: 0.74;
+  --folder-c: 0.085;
+}
+
+.row[data-branch='1'] { --folder-hue: 26.4; }
+.row[data-branch='2'] { --folder-hue: 64.1; }
+.row[data-branch='3'] { --folder-hue: 102.5; }
+.row[data-branch='4'] { --folder-hue: 144.2; }
+.row[data-branch='5'] { --folder-hue: 248.8; }
+.row[data-branch='6'] { --folder-hue: 271.4; }
+.row[data-branch='7'] { --folder-hue: 321.2; }
+.row[data-branch='8'] { --folder-hue: 36.5; }
+.row[data-branch='9'] { --folder-hue: 77.9; }
+.row[data-branch='10'] { --folder-hue: 130.5; }
+.row[data-branch='11'] { --folder-hue: 183.4; }
+.row[data-branch='12'] { --folder-hue: 294.8; }
+.row[data-branch='13'] { --folder-hue: 9.6; }
+.row[data-branch='14'] { --folder-hue: 359; }
+.row[data-branch='15'] { --folder-hue: 210.8; }
+
+:root[data-look='retro'] .sidebar .tree .row {
+  --folder: var(--accent);
+  position: relative;
+  padding-left: max(8px, calc(var(--tree-indent) - 2px));
+  cursor: pointer;
+}
+
+:root[data-look='retro'] .sidebar .tree .row[data-branch] {
+  --folder: oklch(var(--folder-l) var(--folder-c) var(--folder-hue));
+  --folder-edge: color-mix(in oklch, var(--folder) 46%, transparent);
+}
+
+:root[data-look='retro'] .sidebar .tree .row.branch-current {
+  --folder-edge: color-mix(in oklch, var(--folder) 72%, transparent);
+}
+
+:root[data-look='retro'] .sidebar .tree .row .row-label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+:root[data-look='retro'] .sidebar .tree .row .kind,
+:root[data-look='retro'] .sidebar .tree .row .chevron {
+  flex: none;
+}
+
+:root[data-look='retro'] .sidebar .tree .row .chevron.hidden {
+  display: none;
+}
+
+:root[data-look='retro'] .sidebar .tree .row[data-branch] .chevron,
+:root[data-look='retro'] .sidebar .tree .row[data-branch] .badge {
+  color: color-mix(in oklch, var(--folder) 78%, var(--text-secondary));
+}
+
+:root[data-look='retro'] .sidebar .tree .row .badge {
+  padding: 0;
+  min-width: 0;
+  background: transparent;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The first row is the tab, with its count and chevron at the right. */
+:root[data-look='retro'] .sidebar .tree .row.branch-first {
+  height: 26px;
+  margin-top: 10px;
+  padding-inline: 0 4px;
+  gap: 4px;
+  background: transparent;
+  box-shadow: none;
+}
+
+:root[data-look='retro'] .sidebar .tree .row.branch-first .row-label {
+  position: relative;
+  z-index: 1;
+  top: 1px;
+  flex: 0 1 auto;
+  align-self: stretch;
+  max-width: 74%;
+  margin-right: auto;
+  padding: 0 11px 0 8px;
+  border: 1px solid var(--folder-edge);
+  border-bottom: 0;
+  border-radius: 7px 9px 0 0;
+  color: var(--folder);
+  background: color-mix(in oklch, var(--folder) 14%, var(--bg-primary));
+}
+
+:root[data-look='retro'] .sidebar .tree .row.branch-first .kind {
+  color: inherit;
+}
+
+:root[data-look='retro'] .sidebar .tree .row.branch-first .name {
+  font-weight: 700;
+}
+
+:root[data-look='retro'] .sidebar .tree .row.branch-first .chevron {
+  order: 1;
+}
+
+:root[data-look='retro'] .sidebar .tree .row.branch-first:hover .row-label {
+  background: color-mix(in oklch, var(--folder) 23%, var(--bg-primary));
+}
+
+:root[data-look='retro'] .sidebar .tree .row.branch-first.branch-current .row-label {
+  color: var(--bg-primary);
+  background: var(--folder);
+  border-color: var(--folder);
+}
+
+:root[data-look='retro'] .sidebar .tree.focused .row.branch-first.selected .row-label {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+
+/* A closed folder keeps a thin, clickable seam under its tab. */
+:root[data-look='retro'] .sidebar .tree .row.branch-first.branch-last {
+  height: 33px;
+  padding-bottom: 7px;
+  margin-bottom: 2px;
+}
+
+:root[data-look='retro'] .sidebar .tree .row.branch-first.branch-last::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 7px;
+  border: 1px solid var(--folder-edge);
+  border-radius: 0 6px 6px 6px;
+  background: color-mix(in oklch, var(--folder) 7%, var(--bg-primary));
+  box-shadow: 0 1px 0 color-mix(in oklch, var(--folder) 20%, transparent);
+}
+
+:root[data-look='retro'] .sidebar .tree .row.branch-first.branch-last.branch-open::after {
+  background: var(--bg-primary);
+}
+
+/* Expanded sleeves use the paper color and retain the tree's nesting. */
+:root[data-look='retro'] .sidebar .tree .row[data-branch]:not(.branch-first) {
+  box-sizing: content-box;
+  border-inline: 1px solid var(--folder-edge);
+  border-radius: 0;
+  background-color: var(--bg-primary);
+}
+
+:root[data-look='retro'] .sidebar .tree .row.branch-first + .row[data-branch]:not(.branch-first) {
+  padding-top: 4px;
+  border-top: 1px solid var(--folder-edge);
+  border-top-right-radius: 8px;
+}
+
+:root[data-look='retro'] .sidebar .tree .row.branch-last:not(.branch-first) {
+  margin-bottom: 2px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--folder-edge);
+  border-radius: 0 0 8px 8px;
+  box-shadow: 0 2px 5px -2px color-mix(in oklch, var(--folder) 18%, transparent);
+}
+
+:root[data-look='retro'] .sidebar .tree .row[data-kind='file'] .kind {
+  color: color-mix(in oklch, var(--folder) 55%, var(--text-secondary));
+}
+
+:root[data-look='retro'] .sidebar .tree .row:not(.branch-first) {
+  background-repeat: no-repeat;
+  background-size: calc(100% - 8px) 26px;
+  background-position: center;
+}
+
+:root[data-look='retro'] .sidebar .tree .row .file-ext {
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+:root[data-look='retro'] .sidebar .tree .row:not(.branch-first):hover {
+  background-image: linear-gradient(
+    color-mix(in oklch, var(--folder) 9%, transparent),
+    color-mix(in oklch, var(--folder) 9%, transparent)
+  );
+}
+
+:root[data-look='retro'] .sidebar .tree .row:not(.branch-first).selected {
+  color: color-mix(in oklch, var(--folder) 60%, var(--text-primary));
+  background-color: var(--bg-primary);
+  background-image: linear-gradient(
+    90deg,
+    color-mix(in oklch, var(--folder) 20%, transparent),
+    color-mix(in oklch, var(--folder) 8%, transparent)
+  );
+}
+
+:root[data-look='retro'] .sidebar .tree .row:not(.branch-first).selected .name {
+  font-weight: 700;
+}
+
+:root[data-look='retro'] .sidebar .tree .row[data-kind='file'].selected::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--folder);
+}
+
+:root[data-look='retro'] .sidebar .tree .row.drop-target {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}

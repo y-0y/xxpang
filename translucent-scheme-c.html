@@ -1,0 +1,504 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>方案 C · 系统通透 + 专属「清露 Clear Dew」通透主题</title>
+<style>
+  :root {
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+    --font-mono: "SF Mono", "Cascadia Code", Consolas, monospace;
+    /* Cool airy desktop behind the window */
+    --wp: radial-gradient(circle at 14% 18%, #9cd4ff 0%, transparent 48%),
+          radial-gradient(circle at 86% 24%, #b9cbff 0%, transparent 50%),
+          radial-gradient(circle at 48% 90%, #c8f1ec 0%, transparent 54%),
+          linear-gradient(135deg, #4b84c4 0%, #7cb8ea 55%, #b8ddf5 100%);
+    /* Clear Dew Light tokens: ultra-low turbidity + crisp ink + specular glass rims */
+    --mica-veil: rgba(246, 250, 255, 0.72);
+    --paper-bg: rgba(252, 254, 255, 0.96);
+    --paper-rim: rgba(255, 255, 255, 0.96);
+    --paper-shadow: 0 2px 12px -4px rgba(18, 44, 78, 0.08), 0 0 0 1px rgba(24, 58, 98, 0.06);
+    --ink: #15202b;          /* 16.2:1 on #fcfdff */
+    --ink-2: #4b5d70;        /* 6.7:1 */
+    --ink-3: #637589;        /* 4.7:1 */
+    --accent: #2463a8;       /* 6.1:1 */
+    --accent-soft: rgba(36, 99, 168, 0.10);
+    --glass-bar: rgba(252, 254, 255, 0.68);
+    --glass-pill: rgba(255, 255, 255, 0.82);
+    --glass-border: rgba(21, 32, 43, 0.08);
+    --glass-shine: rgba(255, 255, 255, 0.92);
+    --code-bg: #f3f7fc;
+    --code-border: rgba(36, 99, 168, 0.11);
+    --hl-bg: rgba(140, 200, 255, 0.18);
+  }
+
+  .stage[data-wp="sage"] {
+    --wp: radial-gradient(circle at 20% 20%, #86d1ba 0%, transparent 50%),
+          radial-gradient(circle at 82% 28%, #98c8eb 0%, transparent 52%),
+          linear-gradient(135deg, #3c7d78 0%, #68a9a0 55%, #b4ded0 100%);
+  }
+
+  .stage[data-mode="dark"] {
+    --wp: radial-gradient(circle at 18% 22%, #244b7a 0%, transparent 50%),
+          radial-gradient(circle at 82% 30%, #2d3d73 0%, transparent 52%),
+          linear-gradient(135deg, #0d1929 0%, #162b46 55%, #1d3a54 100%);
+    /* Clear Dew Night tokens: luminous midnight glass + crystal frost ink */
+    --mica-veil: rgba(16, 22, 30, 0.74);
+    --paper-bg: rgba(18, 24, 33, 0.94);
+    --paper-rim: rgba(255, 255, 255, 0.11);
+    --paper-shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(155, 196, 245, 0.10);
+    --ink: #eaf1f8;          /* 16.0:1 */
+    --ink-2: #98abc0;        /* 7.5:1 */
+    --ink-3: #8397ad;        /* 5.8:1 */
+    --accent: #7ab8ff;       /* 8.8:1 */
+    --accent-soft: rgba(122, 184, 255, 0.15);
+    --glass-bar: rgba(18, 24, 33, 0.68);
+    --glass-pill: rgba(36, 47, 62, 0.74);
+    --glass-border: rgba(180, 212, 248, 0.14);
+    --glass-shine: rgba(255, 255, 255, 0.14);
+    --code-bg: #131a24;
+    --code-border: rgba(122, 184, 255, 0.14);
+    --hl-bg: rgba(122, 184, 255, 0.13);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; font-family: var(--font-ui); }
+
+  .stage {
+    max-width: 1080px;
+    margin: 0 auto;
+    color: var(--ink);
+  }
+
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: var(--paper-bg);
+    border: 1px solid var(--glass-border);
+  }
+  .meta-title { display: flex; flex-direction: column; gap: 2px; }
+  .meta-title strong { font-size: 14px; font-weight: 650; color: var(--ink); }
+  .meta-title span { font-size: 12px; color: var(--ink-2); }
+  .btns { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    height: 28px;
+    padding: 0 11px;
+    border-radius: 999px;
+    border: 1px solid var(--glass-border);
+    background: var(--glass-pill);
+    color: var(--ink);
+    font: 500 12px/1 var(--font-ui);
+    cursor: pointer;
+  }
+  .chip.on {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .stage[data-mode="dark"] .chip.on { color: #0e1620; }
+
+  .desktop {
+    position: relative;
+    padding: 20px;
+    border-radius: 16px;
+    overflow: hidden;
+    background: var(--wp);
+    transition: background 320ms ease;
+  }
+
+  .window {
+    position: relative;
+    display: flex;
+    height: 486px;
+    border-radius: 14px;
+    overflow: hidden;
+    background: var(--mica-veil);
+    backdrop-filter: blur(54px) saturate(1.75);
+    -webkit-backdrop-filter: blur(54px) saturate(1.75);
+    box-shadow:
+      0 26px 64px -18px rgba(10, 30, 56, 0.32),
+      0 0 0 1px rgba(255, 255, 255, 0.52),
+      inset 0 1px 0 var(--glass-shine);
+  }
+  .stage[data-mode="dark"] .window {
+    box-shadow:
+      0 28px 68px -18px rgba(0, 0, 0, 0.72),
+      0 0 0 1px rgba(175, 210, 255, 0.16),
+      inset 0 1px 0 var(--glass-shine);
+  }
+
+  .ribbon {
+    width: 44px;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 12px 0;
+    gap: 7px;
+  }
+  .r-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    display: grid;
+    place-items: center;
+    color: var(--ink-2);
+    font-size: 14px;
+  }
+  .r-btn.active {
+    background: var(--glass-pill);
+    color: var(--accent);
+    box-shadow: 0 2px 6px rgba(18, 44, 78, 0.08), inset 0 1px 0 var(--glass-shine);
+  }
+  .r-spacer { flex: 1; }
+
+  .sidebar {
+    width: 192px;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    padding: 12px 10px 12px 2px;
+    gap: 3px;
+  }
+  .side-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 2px 8px 9px;
+    font-size: 11.5px;
+    font-weight: 650;
+    color: var(--ink-2);
+  }
+  .pill-tag {
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 600;
+    background: var(--glass-pill);
+    color: var(--accent);
+    box-shadow: inset 0 1px 0 var(--glass-shine);
+    border: 1px solid var(--glass-border);
+  }
+  .tree-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 29px;
+    padding: 0 10px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    color: var(--ink-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .tree-item.indent { padding-left: 24px; }
+  .tree-item.active {
+    background: var(--glass-pill);
+    color: var(--ink);
+    font-weight: 600;
+    box-shadow: 0 2px 8px -2px rgba(18, 44, 78, 0.10), inset 0 1px 0 var(--glass-shine);
+  }
+  .folder-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    opacity: 0.7;
+    flex: none;
+  }
+
+  /* Clear Dew Floating Paper */
+  .main-wrap {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    padding: 8px 8px 8px 0;
+  }
+  .paper {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    border-radius: 11px;
+    overflow: hidden;
+    background: var(--paper-bg);
+    box-shadow: var(--paper-shadow), inset 0 1px 0 var(--paper-rim);
+  }
+
+  /* Liquid-Glass inspired floating toolbar */
+  .toolbar {
+    position: absolute;
+    inset: 0 0 auto 0;
+    z-index: 4;
+    height: 48px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 14px;
+    background: linear-gradient(
+      to bottom,
+      var(--glass-bar) 0%,
+      color-mix(in srgb, var(--paper-bg) 38%, transparent) 78%,
+      transparent 100%
+    );
+    backdrop-filter: blur(18px) saturate(1.5);
+    -webkit-backdrop-filter: blur(18px) saturate(1.5);
+  }
+  .toolbar::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -18px;
+    height: 18px;
+    background: linear-gradient(to bottom, color-mix(in srgb, var(--paper-bg) 52%, transparent), transparent);
+    pointer-events: none;
+  }
+
+  .tab-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 29px;
+    padding: 0 12px;
+    border-radius: 999px;
+    background: var(--glass-pill);
+    border: 1px solid var(--glass-border);
+    box-shadow: 0 2px 8px -3px rgba(18, 44, 78, 0.12), inset 0 1px 0 var(--glass-shine);
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .tab-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+  .seg-pill {
+    display: inline-flex;
+    padding: 2px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+    border: 1px solid var(--glass-border);
+    gap: 2px;
+  }
+  .seg-item {
+    height: 24px;
+    padding: 0 10px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    font-size: 11.5px;
+    color: var(--ink-2);
+  }
+  .seg-item.on {
+    background: var(--glass-pill);
+    color: var(--accent);
+    font-weight: 650;
+    box-shadow: 0 1px 3px rgba(18, 44, 78, 0.10), inset 0 1px 0 var(--glass-shine);
+  }
+
+  .doc-scroll {
+    height: 100%;
+    overflow-y: auto;
+    padding: 60px 36px 42px;
+    scroll-behavior: smooth;
+  }
+  .doc-scroll::-webkit-scrollbar { width: 8px; }
+  .doc-scroll::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--ink) 14%, transparent);
+    border: 2px solid transparent;
+    background-clip: content-box;
+    border-radius: 8px;
+  }
+  .eyebrow {
+    display: inline-block;
+    margin-bottom: 6px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .doc h1 {
+    margin: 0 0 14px;
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    color: var(--ink);
+  }
+  .doc p {
+    margin: 0 0 14px;
+    font-size: 14px;
+    line-height: 1.76;
+    color: var(--ink);
+  }
+  .doc mark {
+    padding: 1px 5px;
+    border-radius: 5px;
+    background: var(--hl-bg);
+    color: var(--ink);
+  }
+  .token-strip {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    margin: 16px 0;
+  }
+  .swatch {
+    padding: 9px 10px;
+    border-radius: 9px;
+    background: var(--code-bg);
+    border: 1px solid var(--code-border);
+    font-size: 11px;
+    color: var(--ink-2);
+  }
+  .swatch b { display: block; font-size: 12px; color: var(--ink); margin-bottom: 2px; }
+  .swatch i {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    margin-right: 5px;
+    vertical-align: -1px;
+    border: 1px solid rgba(0,0,0,0.12);
+  }
+
+  .code-card {
+    margin: 14px 0;
+    padding: 13px 15px;
+    border-radius: 10px;
+    background: var(--code-bg);
+    border: 1px solid var(--code-border);
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    line-height: 1.65;
+  }
+  .kw { color: var(--accent); font-weight: 600; }
+
+  .statusbar {
+    position: absolute;
+    inset: auto 0 0 0;
+    height: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 14px;
+    font-size: 11px;
+    color: var(--ink-3);
+    background: linear-gradient(to top, var(--paper-bg) 72%, transparent);
+    pointer-events: none;
+  }
+
+  @media (max-width: 640px) {
+    .desktop { padding: 10px; }
+    .sidebar { display: none; }
+    .token-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .doc-scroll { padding: 54px 18px 34px; }
+  }
+</style>
+</head>
+<body>
+<div class="stage" id="stage" data-mode="light" data-wp="ice">
+  <div class="controls">
+    <div class="meta-title">
+      <strong>方案 C · 系统通透 + 专属「清露 Clear Dew」通透主题</strong>
+      <span>极低浊度冷白/夜露纸面 + 16:1 高锐度文字 + 1px 玻璃高光边 + Mica 微透与滚边柔焦</span>
+    </div>
+    <div class="btns">
+      <button class="chip on" id="btn-light" onclick="setMode('light')">清露 · 浅色</button>
+      <button class="chip" id="btn-dark" onclick="setMode('dark')">清露 · 夜</button>
+      <button class="chip on" data-wpbtn="ice" onclick="setWp('ice')">桌面：晴空</button>
+      <button class="chip" data-wpbtn="sage" onclick="setWp('sage')">桌面：湖水</button>
+      <button class="chip" id="btn-scroll" onclick="toggleScroll()">滚动看玻璃折射</button>
+    </div>
+  </div>
+
+  <div class="desktop">
+    <div class="window">
+      <div class="ribbon" aria-hidden="true">
+        <div class="r-btn">◧</div>
+        <div class="r-btn active">▤</div>
+        <div class="r-btn">◎</div>
+        <div class="r-btn">⌘</div>
+        <div class="r-spacer"></div>
+        <div class="r-btn">⚙</div>
+      </div>
+
+      <div class="sidebar">
+        <div class="side-head"><span>笔记库</span><span class="pill-tag">清露</span></div>
+        <div class="tree-item"><span class="folder-dot"></span>科研笔记</div>
+        <div class="tree-item indent active">清露 Clear Dew.md</div>
+        <div class="tree-item indent">矩阵分析总结.md</div>
+        <div class="tree-item"><span class="folder-dot" style="background:#56a39a"></span>日常随笔</div>
+        <div class="tree-item indent">设计灵感收集.md</div>
+      </div>
+
+      <div class="main-wrap">
+        <div class="paper">
+          <div class="toolbar">
+            <span class="tab-pill"><span class="tab-dot"></span>清露 Clear Dew.md</span>
+            <div class="seg-pill">
+              <span class="seg-item">编辑</span>
+              <span class="seg-item on">阅读</span>
+              <span class="seg-item">源码</span>
+            </div>
+          </div>
+
+          <div class="doc-scroll" id="docScroll">
+            <div class="doc">
+              <span class="eyebrow">Clear Dew · 光学通透主题</span>
+              <h1>背景通透，字字清晰</h1>
+              <p>与偏暖、偏复古的纸张不同，「清露」用 <mark>极低浊度的冷白纸面</mark> 配合深石板墨色（对比度 16.2:1），加上 1px 玻璃顶缘内高光与无硬框的轻胶囊控件——即使背景图片选为「无」，打开的一瞬间就有清晨窗台般的清澈空气感。</p>
+
+              <div class="token-strip">
+                <div class="swatch"><b><i style="background:#fcfdff"></i>纸面</b>#fcfdff · 极净</div>
+                <div class="swatch"><b><i style="background:#15202b"></i>墨色</b>#15202b · 16.2:1</div>
+                <div class="swatch"><b><i style="background:#2463a8"></i>点睛</b>#2463a8 · 冰蓝</div>
+                <div class="swatch"><b><i style="background:#dff0ff"></i>壳层</b>Mica + 1px 高光</div>
+              </div>
+
+              <div class="code-card"><span class="kw">const</span> clearDew = {
+  chrome: 'Windows 11 Mica + 1px specular rim',
+  toolbar: 'floating glass + scroll-edge feather',
+  paper: 'pure crisp surface (WCAG AAA 16:1)'
+}</div>
+
+              <p>切换到「清露 · 夜」可以同步感受深色模式下的通透：不是死黑一块，而是像深蓝夜空下带微弱星光边缘的透明玻璃，长文阅读依然护眼锐利。</p>
+            </div>
+          </div>
+
+          <div class="statusbar">
+            <span>已保存 · 主题：清露 Clear Dew</span>
+            <span>第 6 行 · 296 字 · 16.2:1 AAA</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const stage = document.getElementById('stage');
+  const scroller = document.getElementById('docScroll');
+  let scrolled = false;
+  function setMode(mode) {
+    stage.dataset.mode = mode;
+    document.getElementById('btn-light').classList.toggle('on', mode === 'light');
+    document.getElementById('btn-dark').classList.toggle('on', mode === 'dark');
+  }
+  function setWp(wp) {
+    stage.dataset.wp = wp;
+    document.querySelectorAll('[data-wpbtn]').forEach((b) => b.classList.toggle('on', b.dataset.wpbtn === wp));
+  }
+  function toggleScroll() {
+    scrolled = !scrolled;
+    scroller.scrollTo({ top: scrolled ? 130 : 0, behavior: 'smooth' });
+    document.getElementById('btn-scroll').classList.toggle('on', scrolled);
+  }
+</script>
+</body>
+</html>

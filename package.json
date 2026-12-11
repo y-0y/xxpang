@@ -1,0 +1,53 @@
+{
+  "name": "xxpang",
+  "productName": "xxpang",
+  "version": "0.1.89",
+  "description": "A local-first Markdown editor with live preview, built with Electron, Svelte and CodeMirror.",
+  "private": true,
+  "author": "xxpang",
+  "main": "./out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && svelte-check --tsconfig ./tsconfig.web.json --fail-on-warnings",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm run test && npm run build",
+    "dist": "npm run build && electron-builder --win",
+    "dist:dir": "npm run build && electron-builder --win --dir",
+    "postinstall": "install-electron",
+    "e2e": "npm run build && node scripts/e2e-marks.mjs reading && node scripts/e2e-marks.mjs edit && node scripts/e2e-notes.mjs && node scripts/e2e-tabs.mjs && node scripts/e2e-images.mjs && node scripts/e2e-retro.mjs && node scripts/e2e-tables.mjs && node scripts/e2e-looks.mjs && node scripts/e2e-folder-icons.mjs && node scripts/e2e-theme-switch.mjs && node scripts/e2e-highlights.mjs && node scripts/e2e-shortcuts.mjs && node scripts/e2e-windows.mjs && node scripts/e2e-data.mjs && node scripts/e2e-sidebar-follow.mjs && node scripts/e2e-file-sort.mjs && node scripts/e2e-sidebar-search.mjs && node scripts/e2e-fonts.mjs && node scripts/e2e-plugins-page.mjs && node scripts/e2e-settings-pages.mjs && node scripts/e2e-note-typing.mjs && node scripts/e2e-reading-status.mjs"
+  },
+  "dependencies": {
+    "chokidar": "^4.0.3",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
+    "@codemirror/commands": "^6.11.1",
+    "@codemirror/lang-markdown": "^6.5.2",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/language-data": "^6.5.2",
+    "@codemirror/search": "^6.7.2",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.43.15",
+    "@lezer/common": "^1.5.5",
+    "@lezer/highlight": "^1.2.5",
+    "@lezer/markdown": "^1.8.1",
+    "@sveltejs/vite-plugin-svelte": "^7.3.1",
+    "@types/node": "^24.19.2",
+    "electron": "^45.3.2",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "fflate": "^0.8.3",
+    "katex": "^0.19.1",
+    "marked": "^18.2.0",
+    "mermaid": "12.3.0",
+    "pdfjs-dist": "6.5.438",
+    "svelte": "^5.57.3",
+    "svelte-check": "^4.7.8",
+    "typescript": "~6.0.3",
+    "vite": "^8.3.8",
+    "vitest": "^5.1.0"
+  }
+}

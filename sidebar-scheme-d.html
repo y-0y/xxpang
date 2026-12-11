@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>侧边栏方案 D · 档案耳签（Manila Folder Tab）</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      padding: 24px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: #dfe7d7;
+      color: #2f4030;
+      transition: background 0.2s ease, color 0.2s ease;
+    }
+
+    body.dark-page {
+      background: #111218;
+      color: #d6d3df;
+    }
+
+    /* 顶部演示控制栏 */
+    .demo-bar {
+      width: 100%;
+      max-width: 780px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+    }
+
+    .demo-title {
+      font-weight: 700;
+      letter-spacing: 0.01em;
+    }
+
+    .demo-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 6px;
+      border: 1px solid rgba(45, 70, 47, 0.22);
+      background: #f6fcdf;
+      color: #2f4030;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: opacity 0.15s;
+    }
+
+    body.dark-page .demo-btn {
+      border-color: rgba(255, 255, 255, 0.14);
+      background: #252733;
+      color: #d6d3df;
+    }
+
+    .demo-btn:hover {
+      opacity: 0.88;
+    }
+
+    .theme-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: #8fb38f;
+    }
+
+    /* ============================================================
+       Retroma 浅色 / 深色主题变量
+       ============================================================ */
+    .stage-light {
+      --rt-frame: #afc5af;
+      --rt-groove: #9bb39b;
+      --rt-outline: #263928;
+      --rt-sidebar: #e6eccf;
+      --rt-paper: #f6fcdf;
+      --rt-btn: #f6fcdf;
+      --rt-btn-hover: #ffffff;
+      --rt-btn-press: #ccd1b5;
+      --rt-ink: #2f4030;
+      --rt-ink-muted: #5a6e5b;
+      --rt-ink-faint: #7b8e7c;
+      --rt-hairline: rgba(45, 70, 47, 0.15);
+      --rt-shine: rgba(255, 255, 255, 0.82);
+      --rt-shade: rgba(0, 74, 22, 0.42);
+      --rt-tray-bg: rgba(175, 197, 175, 0.42);
+      --rt-accent: #645992;
+      --rt-code-bg: #e8e4fe;
+      --rt-code-fg: #5c5189;
+      --rt-h1: #864541;
+      --rt-h2: #7f4d20;
+      --rt-f-l: 0.48;
+      --rt-f-c: 0.135;
+    }
+
+    .stage-dark {
+      --rt-frame: #16171e;
+      --rt-groove: #2d2f3a;
+      --rt-outline: #4a4c59;
+      --rt-sidebar: #1b1d25;
+      --rt-paper: #1e2029;
+      --rt-btn: #252733;
+      --rt-btn-hover: #2e313e;
+      --rt-btn-press: #1b1c24;
+      --rt-ink: #d6d3df;
+      --rt-ink-muted: #9b99a8;
+      --rt-ink-faint: #6f6d7d;
+      --rt-hairline: rgba(255, 255, 255, 0.09);
+      --rt-shine: rgba(255, 255, 255, 0.08);
+      --rt-shade: rgba(0, 0, 0, 0.46);
+      --rt-tray-bg: rgba(22, 23, 30, 0.55);
+      --rt-accent: #b4abe0;
+      --rt-code-bg: #2b2940;
+      --rt-code-fg: #b3b1f5;
+      --rt-h1: #f1a7a4;
+      --rt-h2: #e4b380;
+      --rt-f-l: 0.74;
+      --rt-f-c: 0.085;
+    }
+
+    /* 彩虹文件夹色槽（OKLCH 色相，与 retro.css 一致） */
+    .branch-1 { --f: oklch(var(--rt-f-l) var(--rt-f-c) 26.4); }
+    .branch-2 { --f: oklch(var(--rt-f-l) var(--rt-f-c) 64.1); }
+    .branch-3 { --f: oklch(var(--rt-f-l) var(--rt-f-c) 102.5); }
+
+    /* Retroma 窗口与双栏面板 */
+    .rt-window {
+      width: 100%;
+      max-width: 780px;
+      height: 500px;
+      background: var(--rt-frame);
+      border-radius: 12px;
+      padding: 8px;
+      display: flex;
+      gap: 8px;
+      color: var(--rt-ink);
+      user-select: none;
+      box-shadow: 0 14px 36px -16px rgba(0, 0, 0, 0.28);
+      transition: background 0.18s ease;
+    }
+
+    .rt-sidebar {
+      width: 256px;
+      flex: none;
+      background: var(--rt-sidebar);
+      border: 3px groove var(--rt-groove);
+      border-radius: 10px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .rt-main {
+      flex: 1;
+      min-width: 0;
+      background: var(--rt-paper);
+      border: 3px groove var(--rt-groove);
+      border-radius: 10px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* 侧边栏顶部操作栏 */
+    .rt-tray {
+      display: flex;
+      justify-content: center;
+      gap: 6px;
+      margin: 8px 8px 6px;
+      padding: 6px;
+      border-radius: 8px;
+      border: 1px solid color-mix(in srgb, var(--rt-outline) 24%, transparent);
+      background: var(--rt-tray-bg);
+    }
+
+    .rt-mini-btn {
+      width: 26px;
+      height: 24px;
+      display: inline-grid;
+      place-items: center;
+      border-radius: 5px;
+      border: 1px solid var(--rt-outline);
+      background: var(--rt-btn);
+      color: var(--rt-ink);
+      box-shadow: inset -1.5px -1.5px 0 var(--rt-shade), inset 1.5px 1.5px 0 var(--rt-shine);
+      cursor: pointer;
+    }
+
+    .rt-mini-btn:hover {
+      background: var(--rt-btn-hover);
+    }
+
+    .rt-mini-btn:active {
+      background: var(--rt-btn-press);
+      box-shadow: inset 1.5px 1.5px 0 var(--rt-shade), inset -1.5px -1.5px 0 var(--rt-shine);
+    }
+
+    .rt-scroll {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 4px 9px 12px;
+      scrollbar-width: thin;
+      scrollbar-color: color-mix(in srgb, var(--rt-ink) 22%, transparent) transparent;
+    }
+
+    .rt-footer {
+      flex: none;
+      height: 30px;
+      margin: 0 8px 4px;
+      padding: 0 6px;
+      border-top: 1px solid var(--rt-hairline);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--rt-ink-muted);
+    }
+
+    /* ============================================================
+       方案 D 核心样式：档案耳签 · Manila Folder Ear-Tab
+       ============================================================ */
+    .folder-card {
+      margin-bottom: 10px;
+      position: relative;
+    }
+
+    /* 文件夹头部：左侧凸起耳签 + 右侧计数与折叠箭头 */
+    .folder-head {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      cursor: pointer;
+      padding-right: 4px;
+      position: relative;
+      z-index: 2;
+    }
+
+    .head-main {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      max-width: 74%;
+      height: 26px;
+      padding: 0 11px 0 8px;
+      border-radius: 7px 9px 0 0;
+      border: 1.5px solid color-mix(in oklch, var(--f) 46%, transparent);
+      border-bottom: none;
+      background: color-mix(in oklch, var(--f) 14%, var(--rt-paper));
+      color: var(--f);
+      position: relative;
+      top: 1.5px;
+      transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+    }
+
+    /* 当前激活文档所在的文件夹：耳签转为实色 */
+    .folder-card.is-current .head-main {
+      background: var(--f);
+      border-color: var(--f);
+      color: var(--rt-paper);
+    }
+
+    .folder-head:hover .head-main {
+      filter: brightness(1.03);
+    }
+
+    .head-icon {
+      display: grid;
+      place-items: center;
+      flex: none;
+    }
+
+    .folder-title {
+      font-size: 12.5px;
+      font-weight: 700;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .head-meta {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding-bottom: 4px;
+    }
+
+    .folder-count {
+      font-size: 11px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: color-mix(in oklch, var(--f) 75%, var(--rt-ink-muted));
+    }
+
+    .folder-chev {
+      display: grid;
+      place-items: center;
+      color: color-mix(in oklch, var(--f) 70%, var(--rt-ink-muted));
+      transition: transform 0.16s ease;
+    }
+
+    .folder-card.is-open .folder-chev {
+      transform: rotate(90deg);
+    }
+
+    /* 折叠态：耳签下方露出一条细封边，模拟合上的文件袋 */
+    .folder-sleeve {
+      display: block;
+      height: 7px;
+      border-radius: 0 6px 6px 6px;
+      border: 1.5px solid color-mix(in oklch, var(--f) 46%, transparent);
+      background: color-mix(in oklch, var(--f) 7%, var(--rt-paper));
+      box-shadow: 0 1.5px 0 color-mix(in oklch, var(--f) 20%, transparent);
+      cursor: pointer;
+    }
+
+    .folder-card.is-open .folder-sleeve {
+      display: none;
+    }
+
+    /* 展开态：暖白文件袋主体 */
+    .folder-body {
+      border-radius: 0 8px 8px 8px;
+      border: 1.5px solid color-mix(in oklch, var(--f) 46%, transparent);
+      background: var(--rt-paper);
+      padding: 5px 5px 5px 6px;
+      box-shadow: 0 2px 5px -2px color-mix(in oklch, var(--f) 18%, transparent);
+    }
+
+    .folder-card.is-current .folder-body {
+      border-color: color-mix(in oklch, var(--f) 72%, transparent);
+    }
+
+    /* 文件行 */
+    .file-row {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      height: 26px;
+      padding: 0 8px;
+      border-radius: 5px;
+      font-size: 12.5px;
+      color: var(--rt-ink);
+      cursor: pointer;
+      transition: background 0.1s ease, color 0.1s ease;
+    }
+
+    .file-row:hover {
+      background: color-mix(in oklch, var(--f) 9%, transparent);
+    }
+
+    /* 选中态：荧光笔式渐变高亮 + 右侧圆点 */
+    .file-row.is-selected {
+      background: linear-gradient(
+        90deg,
+        color-mix(in oklch, var(--f) 20%, transparent) 0%,
+        color-mix(in oklch, var(--f) 8%, transparent) 100%
+      );
+      color: color-mix(in oklch, var(--f) 60%, var(--rt-ink));
+      font-weight: 700;
+    }
+
+    .file-row.is-selected::after {
+      content: '';
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--f);
+      flex: none;
+    }
+
+    .file-icon {
+      display: grid;
+      place-items: center;
+      flex: none;
+      color: color-mix(in oklch, var(--f) 55%, var(--rt-ink-faint));
+    }
+
+    .file-label {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .file-ext {
+      opacity: 0.48;
+      font-weight: 400;
+    }
+
+    /* 右侧文档预览区（仅用于上下文参考） */
+    .main-tabs {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 12px;
+      border-bottom: 1px solid var(--rt-hairline);
+      background: color-mix(in srgb, var(--rt-frame) 36%, var(--rt-paper));
+    }
+
+    .active-tab {
+      padding: 3px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      background: var(--rt-paper);
+      border: 1px solid color-mix(in srgb, var(--rt-outline) 45%, transparent);
+      color: var(--rt-ink);
+      max-width: 240px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .tag-chip {
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 4px;
+      background: var(--rt-code-bg);
+      color: var(--rt-code-fg);
+    }
+
+    .doc-body {
+      flex: 1;
+      padding: 20px 24px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .doc-heading {
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--rt-h1);
+      margin-bottom: 10px;
+    }
+
+    .doc-meta {
+      font-size: 12.5px;
+      line-height: 1.7;
+      color: var(--rt-ink-muted);
+      padding: 12px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--rt-hairline);
+      background: color-mix(in srgb, var(--rt-sidebar) 55%, var(--rt-paper));
+    }
+
+    .doc-meta strong {
+      color: var(--rt-h2);
+    }
+
+    .doc-footer {
+      font-size: 11.5px;
+      color: var(--rt-ink-faint);
+      padding-top: 10px;
+      border-top: 1px solid var(--rt-hairline);
+      display: flex;
+      justify-content: space-between;
+    }
+  </style>
+</head>
+<body>
+  <div class="demo-bar">
+    <span class="demo-title">方案 D · 档案耳签（Manila Folder Tab）独立预览</span>
+    <button id="themeToggle" class="demo-btn" type="button">
+      <span id="themeDot" class="theme-dot"></span>
+      <span id="themeLabel">Retroma 浅色</span>
+    </button>
+  </div>
+
+  <div id="stage" class="stage-light rt-window">
+    <!-- 侧边栏 -->
+    <aside class="rt-sidebar">
+      <div class="rt-tray">
+        <button class="rt-mini-btn" type="button" title="新建文件" onclick="setStatus('点击了：新建文件')">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 18v-6M9 15h6"/></svg>
+        </button>
+        <button class="rt-mini-btn" type="button" title="新建文件夹" onclick="setStatus('点击了：新建文件夹')">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><path d="M12 11v6M9 14h6"/></svg>
+        </button>
+        <button class="rt-mini-btn" type="button" title="排序" onclick="setStatus('点击了：切换排序')">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m3 8 4-4 4 4M7 4v16M21 16l-4 4-4-4M17 20V4"/></svg>
+        </button>
+        <button class="rt-mini-btn" type="button" title="全部展开 / 折叠" onclick="toggleAll()">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m7 20 5-5 5 5M7 4l5 5 5-5"/></svg>
+        </button>
+      </div>
+
+      <div class="rt-scroll" id="tree"></div>
+
+      <div class="rt-footer">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"/></svg>
+        <span>local-files</span>
+      </div>
+    </aside>
+
+    <!-- 右侧内容区 -->
+    <main class="rt-main">
+      <div class="main-tabs">
+        <span class="active-tab" id="activeTabTitle">agent-roles-redesign-20261112.md</span>
+        <span class="tag-chip">方案 D · 档案耳签</span>
+      </div>
+
+      <div class="doc-body">
+        <div>
+          <h1 class="doc-heading" id="docHeading">重新设计 Agents 角色：闭环的设计理由生成团队</h1>
+          <div class="doc-meta">
+            <strong>设计要点：</strong><br />
+            1. 文件夹采用实体档案袋的左上耳签造型，折叠态保留细封边，展开态自然连成整张暖白纸袋。<br />
+            2. 当前打开文档所在的文件夹耳签自动反白高亮，右侧计数与折叠箭头始终保持列对齐。<br />
+            3. 文件项为通栏列表，选中项使用柔和荧光笔渐变高亮与右侧小圆点，后缀名轻度弱化。
+          </div>
+        </div>
+        <div class="doc-footer">
+          <span>点击左侧耳签可折叠/展开，点击任意文件可切换选中态</span>
+          <span id="statusText"></span>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const FOLDERS = [
+      {
+        id: 'f1',
+        branch: 1,
+        name: '01提示词',
+        icon: 'compass',
+        open: true,
+        files: [
+          { id: 'promptstudy.md', name: 'promptstudy', ext: '.md', kind: 'md', title: 'Prompt 工程与系统提示词研究笔记' }
+        ]
+      },
+      {
+        id: 'f2',
+        branch: 2,
+        name: '02论文',
+        icon: 'bulb',
+        open: true,
+        files: [
+          { id: 'four-path.md', name: '四路径对照实验报告', ext: '.md', kind: 'md', title: '四路径对照实验报告' },
+          { id: 'kb-ddg.md', name: '知识库和DDG实验报告', ext: '.md', kind: 'md', title: '知识库和 DDG 实验报告' },
+          { id: 'agent-roles.md', name: 'agent-roles-redesign-20261112', ext: '.md', kind: 'md', title: '重新设计 Agents 角色：闭环的设计理由生成团队' },
+          { id: 'aris.md', name: 'ARIS_Codex使用指南', ext: '.md', kind: 'md', title: 'ARIS Codex 使用指南' },
+          { id: 'compare.html', name: 'compare', ext: '.html', kind: 'html', title: '实验结果可视化对比页 (HTML)' },
+          { id: 'comparison.md', name: 'comparison', ext: '.md', kind: 'md', title: '实验方法横向对比分析' },
+          { id: 'evaluator.md', name: 'evaluator', ext: '.md', kind: 'md', title: '评估器指标与打分细则' },
+          { id: 'hybrid-design.md', name: 'hybrid-design', ext: '.md', kind: 'md', title: '混合角色架构设计方案' },
+          { id: 'llm4dr.html', name: 'LLM4DR 架构总图', ext: '.html', kind: 'html', title: 'LLM4DR 系统架构交互总图' }
+        ]
+      },
+      {
+        id: 'f3',
+        branch: 3,
+        name: '03others',
+        icon: 'archive',
+        open: false,
+        files: [
+          { id: 'opt.md', name: '第二章优化模型显式约束与G...', ext: '.md', kind: 'md', title: '第二章：优化模型显式约束与梯度分析' },
+          { id: 'thought.md', name: '入党积极分子思想汇报参考', ext: '.md', kind: 'md', title: '思想汇报参考提纲' },
+          { id: 'math.md', name: '数学公式复制测试', ext: '.md', kind: 'md', title: 'LaTeX 与 Word 公式复制测试集' },
+          { id: 'readme.md', name: 'readme', ext: '.md', kind: 'md', title: '本地文档库说明 (README)' }
+        ]
+      }
+    ];
+
+    const ICONS = {
+      compass: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>',
+      bulb: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg>',
+      archive: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8M10 12h4"/></svg>',
+      chev: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>',
+      md: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>',
+      html: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>'
+    };
+
+    let activeFileId = 'agent-roles.md';
+    let isDark = false;
+    let statusTimer;
+
+    function findActive() {
+      for (const folder of FOLDERS) {
+        const file = folder.files.find(f => f.id === activeFileId);
+        if (file) return { folder, file };
+      }
+      return { folder: FOLDERS[0], file: FOLDERS[0].files[0] };
+    }
+
+    function renderTree() {
+      const tree = document.getElementById('tree');
+      const { folder: activeFolder, file: activeFile } = findActive();
+      document.getElementById('activeTabTitle').textContent = activeFile.name + activeFile.ext;
+      document.getElementById('docHeading').textContent = activeFile.title;
+
+      tree.innerHTML = FOLDERS.map(folder => {
+        const isCurrent = folder.id === activeFolder.id;
+        const bodyHtml = folder.open ? `
+          <div class="folder-body">
+            ${folder.files.map(file => {
+              const sel = file.id === activeFileId;
+              return `
+                <div class="file-row ${sel ? 'is-selected' : ''}" onclick="selectFile('${file.id}')">
+                  <span class="file-icon">${ICONS[file.kind]}</span>
+                  <span class="file-label" title="${file.name}${file.ext}">${file.name}<span class="file-ext">${file.ext}</span></span>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        ` : '';
+
+        return `
+          <div class="folder-card branch-${folder.branch} ${folder.open ? 'is-open' : ''} ${isCurrent ? 'is-current' : ''}">
+            <div class="folder-head" onclick="toggleFolder('${folder.id}')">
+              <div class="head-main">
+                <span class="head-icon">${ICONS[folder.icon]}</span>
+                <span class="folder-title">${folder.name}</span>
+              </div>
+              <div class="head-meta">
+                <span class="folder-count">${folder.files.length}</span>
+                <span class="folder-chev">${ICONS.chev}</span>
+              </div>
+            </div>
+            <div class="folder-sleeve" onclick="toggleFolder('${folder.id}')"></div>
+            ${bodyHtml}
+          </div>
+        `;
+      }).join('');
+    }
+
+    function toggleFolder(id) {
+      const folder = FOLDERS.find(f => f.id === id);
+      if (folder) folder.open = !folder.open;
+      renderTree();
+    }
+
+    function selectFile(id) {
+      activeFileId = id;
+      renderTree();
+    }
+
+    function toggleAll() {
+      const anyOpen = FOLDERS.some(f => f.open);
+      FOLDERS.forEach(f => { f.open = !anyOpen; });
+      renderTree();
+      setStatus(anyOpen ? '已全部折叠' : '已全部展开');
+    }
+
+    function setStatus(msg) {
+      const el = document.getElementById('statusText');
+      el.textContent = msg;
+      clearTimeout(statusTimer);
+      statusTimer = setTimeout(() => { el.textContent = ''; }, 1800);
+    }
+
+    document.getElementById('themeToggle').addEventListener('click', () => {
+      isDark = !isDark;
+      const stage = document.getElementById('stage');
+      stage.classList.toggle('stage-dark', isDark);
+      stage.classList.toggle('stage-light', !isDark);
+      document.body.classList.toggle('dark-page', isDark);
+      document.getElementById('themeLabel').textContent = isDark ? 'Retroma 深色' : 'Retroma 浅色';
+      document.getElementById('themeDot').style.background = isDark ? '#7c76a8' : '#8fb38f';
+    });
+
+    renderTree();
+  </script>
+</body>
+</html>

@@ -1,0 +1,496 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>方案 A · 窗口内部通透（悬浮玻璃顶栏 + 滚动边缘柔焦）</title>
+<style>
+  :root {
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+    --font-mono: "SF Mono", "Cascadia Code", Consolas, monospace;
+    --shell-bg: #eef2ec;
+    --paper-bg: #fbfcfa;
+    --paper-edge: rgba(255, 255, 255, 0.85);
+    --paper-shadow: 0 1px 3px rgba(24, 38, 28, 0.06), 0 8px 24px -12px rgba(24, 38, 28, 0.08);
+    --ink: #222c25;
+    --ink-2: #58665b;
+    --ink-3: #6c7a6f;
+    --accent: #2f6f48;
+    --accent-soft: rgba(47, 111, 72, 0.11);
+    --glass-fill: rgba(251, 252, 250, 0.72);
+    --glass-pill: rgba(255, 255, 255, 0.78);
+    --glass-border: rgba(34, 44, 37, 0.09);
+    --glass-shine: rgba(255, 255, 255, 0.78);
+    --sep: rgba(34, 44, 37, 0.08);
+    --hover: rgba(34, 44, 37, 0.055);
+    --code-bg: #f1f5ef;
+    --code-border: rgba(34, 44, 37, 0.07);
+    --win-border: rgba(34, 44, 37, 0.14);
+    --win-shadow: 0 18px 48px -18px rgba(15, 28, 20, 0.24), 0 0 0 1px var(--win-border);
+  }
+
+  .stage[data-mode="dark"] {
+    --shell-bg: #181b20;
+    --paper-bg: #1e2228;
+    --paper-edge: rgba(255, 255, 255, 0.07);
+    --paper-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 10px 28px -14px rgba(0, 0, 0, 0.5);
+    --ink: #e2e6ec;
+    --ink-2: #9ba5b1;
+    --ink-3: #8a94a0;
+    --accent: #e5a54b;
+    --accent-soft: rgba(229, 165, 75, 0.16);
+    --glass-fill: rgba(30, 34, 40, 0.72);
+    --glass-pill: rgba(44, 50, 58, 0.76);
+    --glass-border: rgba(255, 255, 255, 0.10);
+    --glass-shine: rgba(255, 255, 255, 0.10);
+    --sep: rgba(255, 255, 255, 0.09);
+    --hover: rgba(255, 255, 255, 0.07);
+    --code-bg: #171b20;
+    --code-border: rgba(255, 255, 255, 0.08);
+    --win-border: rgba(255, 255, 255, 0.12);
+    --win-shadow: 0 22px 54px -18px rgba(0, 0, 0, 0.65), 0 0 0 1px var(--win-border);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; font-family: var(--font-ui); }
+
+  .stage {
+    max-width: 1080px;
+    margin: 0 auto;
+    color: var(--ink);
+  }
+
+  /* Controls bar */
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: var(--shell-bg);
+    border: 1px solid var(--sep);
+  }
+  .meta-title {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .meta-title strong { font-size: 14px; font-weight: 650; color: var(--ink); }
+  .meta-title span { font-size: 12px; color: var(--ink-2); }
+  .btns { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    height: 28px;
+    padding: 0 11px;
+    border-radius: 999px;
+    border: 1px solid var(--glass-border);
+    background: var(--glass-pill);
+    color: var(--ink);
+    font: 500 12px/1 var(--font-ui);
+    cursor: pointer;
+    transition: background 140ms ease, border-color 140ms ease;
+  }
+  .chip:hover { border-color: var(--accent); }
+  .chip.on {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .stage[data-mode="dark"] .chip.on { color: #16181c; }
+
+  /* App Window Mockup */
+  .window {
+    position: relative;
+    display: flex;
+    height: 500px;
+    border-radius: 14px;
+    overflow: hidden;
+    background: var(--shell-bg);
+    box-shadow: var(--win-shadow);
+    transition: background 200ms ease;
+  }
+
+  /* Ribbon */
+  .ribbon {
+    width: 42px;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 10px 0 12px;
+    gap: 6px;
+    background: transparent;
+  }
+  .r-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    color: var(--ink-2);
+    font-size: 14px;
+  }
+  .r-btn.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .r-spacer { flex: 1; }
+
+  /* Sidebar */
+  .sidebar {
+    width: 186px;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    padding: 10px 8px 10px 4px;
+    gap: 4px;
+    background: transparent;
+  }
+  .side-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 8px 8px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--ink-3);
+    letter-spacing: 0.02em;
+  }
+  .tree-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 28px;
+    padding: 0 9px;
+    border-radius: 7px;
+    font-size: 12.5px;
+    color: var(--ink-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .tree-item.indent { padding-left: 22px; }
+  .tree-item.active {
+    background: var(--glass-pill);
+    color: var(--ink);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.05), inset 0 1px 0 var(--glass-shine);
+  }
+  .dot-ico {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex: none;
+    background: var(--accent);
+    opacity: 0.75;
+  }
+
+  /* Main column: Floating paper surface */
+  .main-wrap {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    padding: 8px 8px 8px 0;
+  }
+  .paper {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    border-radius: 11px;
+    overflow: hidden;
+    background: var(--paper-bg);
+    box-shadow: var(--paper-shadow), inset 0 0 0 1px var(--paper-edge);
+  }
+
+  /* Floating Glass Toolbar + Scroll Edge Effect */
+  .toolbar {
+    position: absolute;
+    inset: 0 0 auto 0;
+    z-index: 4;
+    height: 46px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 12px;
+    background: linear-gradient(
+      to bottom,
+      var(--glass-fill) 0%,
+      color-mix(in srgb, var(--paper-bg) 42%, transparent) 78%,
+      transparent 100%
+    );
+    backdrop-filter: blur(16px) saturate(1.4);
+    -webkit-backdrop-filter: blur(16px) saturate(1.4);
+    transition: background 180ms ease;
+  }
+  /* Soft edge feather beneath floating toolbar */
+  .toolbar::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -16px;
+    height: 16px;
+    background: linear-gradient(to bottom, color-mix(in srgb, var(--paper-bg) 52%, transparent), transparent);
+    pointer-events: none;
+  }
+
+  .tab-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 28px;
+    padding: 0 11px;
+    border-radius: 999px;
+    background: var(--glass-pill);
+    border: 1px solid var(--glass-border);
+    box-shadow: 0 1px 3px rgba(0,0,0,0.05), inset 0 1px 0 var(--glass-shine);
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .tab-pill .close { color: var(--ink-3); font-weight: 400; font-size: 13px; }
+  .tab-bg {
+    font-size: 12px;
+    color: var(--ink-3);
+    padding: 0 8px;
+  }
+
+  .seg-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--shell-bg) 70%, transparent);
+    border: 1px solid var(--glass-border);
+    backdrop-filter: blur(10px);
+    gap: 2px;
+  }
+  .seg-item {
+    height: 24px;
+    padding: 0 9px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    font-size: 11.5px;
+    color: var(--ink-2);
+  }
+  .seg-item.on {
+    background: var(--glass-pill);
+    color: var(--ink);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.08);
+  }
+
+  /* Scrollable Document Canvas */
+  .doc-scroll {
+    height: 100%;
+    overflow-y: auto;
+    padding: 58px 34px 44px;
+    scroll-behavior: smooth;
+  }
+  .doc-scroll::-webkit-scrollbar { width: 8px; }
+  .doc-scroll::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--ink) 16%, transparent);
+    border: 2px solid transparent;
+    background-clip: content-box;
+    border-radius: 8px;
+  }
+  .doc h1 {
+    margin: 0 0 8px;
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+  }
+  .h1-rule {
+    width: 44px;
+    height: 3px;
+    border-radius: 3px;
+    background: var(--accent);
+    margin-bottom: 16px;
+    opacity: 0.85;
+  }
+  .doc p {
+    margin: 0 0 14px;
+    font-size: 14px;
+    line-height: 1.72;
+    color: var(--ink);
+  }
+  .doc h2 {
+    margin: 22px 0 10px;
+    padding-left: 10px;
+    border-left: 3px solid var(--accent);
+    font-size: 16px;
+    font-weight: 650;
+    color: var(--ink);
+  }
+  .banner-card {
+    margin: 14px 0 16px;
+    padding: 14px 16px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 16%, var(--paper-bg)), color-mix(in srgb, #3d8bff 12%, var(--paper-bg)));
+    border: 1px solid color-mix(in srgb, var(--accent) 18%, transparent);
+  }
+  .banner-card strong { display: block; font-size: 13px; color: var(--accent); margin-bottom: 4px; }
+  .banner-card span { font-size: 12.5px; color: var(--ink-2); line-height: 1.6; }
+
+  .code-card {
+    margin: 14px 0;
+    padding: 12px 14px;
+    border-radius: 9px;
+    background: var(--code-bg);
+    border: 1px solid var(--code-border);
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    line-height: 1.65;
+    color: var(--ink);
+    overflow-x: auto;
+  }
+  .kw { color: var(--accent); font-weight: 600; }
+  .cm { color: var(--ink-3); font-style: italic; }
+
+  .statusbar {
+    position: absolute;
+    inset: auto 0 0 0;
+    height: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 14px;
+    font-size: 11px;
+    color: var(--ink-3);
+    background: linear-gradient(to top, var(--paper-bg) 70%, transparent);
+    pointer-events: none;
+  }
+
+  /* Legacy hard-bordered comparison mode */
+  .stage.legacy .ribbon { border-right: 1px solid var(--sep); }
+  .stage.legacy .sidebar { border-right: 1px solid var(--sep); }
+  .stage.legacy .main-wrap { padding: 0; }
+  .stage.legacy .paper { border-radius: 0; box-shadow: none; }
+  .stage.legacy .toolbar {
+    background: var(--shell-bg);
+    backdrop-filter: none;
+    border-bottom: 1px solid var(--sep);
+  }
+  .stage.legacy .toolbar::after { display: none; }
+  .stage.legacy .tab-pill { border-radius: 7px; box-shadow: none; }
+
+  @media (max-width: 640px) {
+    .sidebar { display: none; }
+    .doc-scroll { padding: 54px 18px 36px; }
+  }
+</style>
+</head>
+<body>
+<div class="stage" id="stage" data-mode="light">
+  <div class="controls">
+    <div class="meta-title">
+      <strong>方案 A · 窗口内部通透（纯 CSS，兼容 Win10/11）</strong>
+      <span>去硬分割线 + 浮层纸张卡片 + 悬浮玻璃顶栏（向上滚动看内容从顶栏下方柔和滑过）</span>
+    </div>
+    <div class="btns">
+      <button class="chip on" id="btn-new" onclick="setLegacy(false)">方案 A 效果</button>
+      <button class="chip" id="btn-old" onclick="setLegacy(true)">对比：当前硬边框</button>
+      <button class="chip" id="btn-scroll" onclick="toggleScroll()">模拟滚动看顶栏折射</button>
+      <button class="chip" id="btn-mode" onclick="toggleMode()">切换深色</button>
+    </div>
+  </div>
+
+  <div class="window">
+    <div class="ribbon" aria-hidden="true">
+      <div class="r-btn">◧</div>
+      <div class="r-btn active">▤</div>
+      <div class="r-btn">◎</div>
+      <div class="r-btn">⌘</div>
+      <div class="r-spacer"></div>
+      <div class="r-btn">⚙</div>
+    </div>
+
+    <div class="sidebar">
+      <div class="side-head"><span>工作区 · 笔记库</span><span>⌃</span></div>
+      <div class="tree-item"><span class="dot-ico"></span>矩阵分析</div>
+      <div class="tree-item indent active">特征值与矩阵指数.md</div>
+      <div class="tree-item indent">线性方程组迭代法.md</div>
+      <div class="tree-item"><span class="dot-ico" style="background:#5b8ec9"></span>阅读摘录</div>
+      <div class="tree-item indent">Apple HIG 材质笔记.md</div>
+      <div class="tree-item indent">写作排版参考.md</div>
+    </div>
+
+    <div class="main-wrap">
+      <div class="paper">
+        <div class="toolbar">
+          <div style="display:flex;align-items:center;gap:4px;min-width:0;">
+            <span class="tab-pill">特征值与矩阵指数.md <span class="close">×</span></span>
+            <span class="tab-bg">Apple HIG 材质笔记.md</span>
+          </div>
+          <div class="seg-pill">
+            <span class="seg-item">编辑</span>
+            <span class="seg-item on">阅读</span>
+            <span class="seg-item">源码</span>
+          </div>
+        </div>
+
+        <div class="doc-scroll" id="docScroll">
+          <div class="doc">
+            <h1>特征值与矩阵指数</h1>
+            <div class="h1-rule"></div>
+            <p>不选任何外部背景图，界面之所以仍然显得“通透清晰”，是因为控件层不再用生硬的横线把页面一刀切死——正文像一张干净的纸，向上滑入悬浮玻璃顶栏背后，在进入文字区域前自然柔焦羽化。</p>
+
+            <div class="banner-card">
+              <strong>滚动观察区 · Scroll Edge Effect</strong>
+              <span>点击上方「模拟滚动看顶栏折射」，或者直接在这里滚动滚轮：当这块带色相的卡片滑到顶栏下面时，悬浮玻璃会隐约透出柔和光影，而标签页与模式胶囊始终锐利可读。</span>
+            </div>
+
+            <h2>1. Cayley–Hamilton 定理与矩阵指数</h2>
+            <p>设 A 为 n 阶方阵，若满足 A² = I，则矩阵指数 e^(At) 可按幂级数直接收束为双曲正弦与余弦的线性组合，无需高阶近似展开。</p>
+
+            <div class="code-card"><span class="kw">def</span> matrix_exp_involution(t, A, I):
+    <span class="cm"># 当 A^2 = I 时，e^(At) = cosh(t)·I + sinh(t)·A</span>
+    <span class="kw">return</span> math.cosh(t) * I + math.sinh(t) * A</div>
+
+            <h2>2. 视觉层次为什么更轻盈</h2>
+            <p>外框、侧边栏与正文之间取消了多层 1px 实线切割，改由极克制的明度差和 1px 内亮边承载层级。即便长时间连续阅读，画面依然干净透气，没有任何视觉噪点。</p>
+            <p>你可以反复切换右上角的「方案 A 效果 / 对比：当前硬边框」，直观感受去硬框与悬浮滚边带来的空气感变化。</p>
+          </div>
+        </div>
+
+        <div class="statusbar">
+          <span>已保存 · 阅读模式</span>
+          <span>第 12 行 · 428 字 · UTF-8</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const stage = document.getElementById('stage');
+  const scroller = document.getElementById('docScroll');
+  let scrolled = false;
+  function setLegacy(flag) {
+    stage.classList.toggle('legacy', flag);
+    document.getElementById('btn-new').classList.toggle('on', !flag);
+    document.getElementById('btn-old').classList.toggle('on', flag);
+  }
+  function toggleScroll() {
+    scrolled = !scrolled;
+    scroller.scrollTo({ top: scrolled ? 148 : 0, behavior: 'smooth' });
+    document.getElementById('btn-scroll').classList.toggle('on', scrolled);
+  }
+  function toggleMode() {
+    const dark = stage.dataset.mode === 'dark';
+    stage.dataset.mode = dark ? 'light' : 'dark';
+    document.getElementById('btn-mode').textContent = dark ? '切换深色' : '切换浅色';
+  }
+  // Start slightly scrolled to immediately demonstrate the scroll edge effect
+  scroller.scrollTop = 108;
+  scrolled = true;
+  document.getElementById('btn-scroll').classList.add('on');
+</script>
+</body>
+</html>

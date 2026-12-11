@@ -1,0 +1,772 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>备忘录方案 2 · 时间轴手记（Timeline Journal）</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      padding: 24px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: #dfe7d7;
+      color: #2c3d2d;
+      transition: background 0.2s ease, color 0.2s ease;
+    }
+
+    body.dark-page {
+      background: #111218;
+      color: #d8d5e2;
+    }
+
+    /* 顶部演示控制栏 */
+    .demo-bar {
+      width: 100%;
+      max-width: 780px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+    }
+
+    .demo-title {
+      font-weight: 700;
+      letter-spacing: 0.01em;
+    }
+
+    .demo-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 6px;
+      border: 1px solid rgba(45, 70, 47, 0.22);
+      background: #f6fcdf;
+      color: #2c3d2d;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: opacity 0.15s;
+    }
+
+    body.dark-page .demo-btn {
+      border-color: rgba(255, 255, 255, 0.14);
+      background: #252733;
+      color: #d8d5e2;
+    }
+
+    .demo-btn:hover {
+      opacity: 0.88;
+    }
+
+    .theme-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: #8fb38f;
+    }
+
+    /* ============================================================
+       Retroma 浅色 / 深色主题变量
+       ============================================================ */
+    .stage-light {
+      --rt-frame: #afc5af;
+      --rt-groove: #9bb39b;
+      --rt-outline: #263928;
+      --rt-sidebar: #e6eccf;
+      --rt-paper: #f6fcdf;
+      --rt-btn: #f6fcdf;
+      --rt-btn-hover: #ffffff;
+      --rt-btn-press: #ccd1b5;
+      --rt-ink: #2c3d2d;
+      --rt-ink-muted: #586c59;
+      --rt-ink-faint: #798d7a;
+      --rt-hairline: rgba(45, 70, 47, 0.14);
+      --rt-shine: rgba(255, 255, 255, 0.84);
+      --rt-shade: rgba(0, 74, 22, 0.42);
+      --rt-accent: #645992;
+      --rt-warm: #9a5233;
+      --rt-ochre: #8a5b1e;
+      --rt-code-bg: #e8e4fe;
+      --rt-code-fg: #5c5189;
+      --rt-h1: #864541;
+      --rt-h2: #7f4d20;
+    }
+
+    .stage-dark {
+      --rt-frame: #16171e;
+      --rt-groove: #2d2f3a;
+      --rt-outline: #4a4c59;
+      --rt-sidebar: #1b1d25;
+      --rt-paper: #1e2029;
+      --rt-btn: #252733;
+      --rt-btn-hover: #2e313e;
+      --rt-btn-press: #1b1c24;
+      --rt-ink: #d8d5e2;
+      --rt-ink-muted: #9c9aa9;
+      --rt-ink-faint: #706e7f;
+      --rt-hairline: rgba(255, 255, 255, 0.09);
+      --rt-shine: rgba(255, 255, 255, 0.08);
+      --rt-shade: rgba(0, 0, 0, 0.48);
+      --rt-accent: #b4abe0;
+      --rt-warm: #e49b82;
+      --rt-ochre: #dfb06d;
+      --rt-code-bg: #2b2940;
+      --rt-code-fg: #b3b1f5;
+      --rt-h1: #f1a7a4;
+      --rt-h2: #e4b380;
+    }
+
+    /* 时间分组色槽 */
+    .grp-0 { --g: var(--rt-warm); }
+    .grp-1 { --g: var(--rt-ochre); }
+    .grp-2 { --g: var(--rt-accent); }
+
+    /* Retroma 窗口与面板 */
+    .rt-window {
+      width: 100%;
+      max-width: 780px;
+      height: 500px;
+      background: var(--rt-frame);
+      border-radius: 12px;
+      padding: 8px;
+      display: flex;
+      gap: 8px;
+      color: var(--rt-ink);
+      user-select: none;
+      box-shadow: 0 14px 36px -16px rgba(0, 0, 0, 0.28);
+      transition: background 0.18s ease;
+    }
+
+    .rt-notes {
+      width: 266px;
+      flex: none;
+      background: var(--rt-sidebar);
+      border: 3px groove var(--rt-groove);
+      border-radius: 10px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .rt-main {
+      flex: 1;
+      min-width: 0;
+      background: var(--rt-paper);
+      border: 3px groove var(--rt-groove);
+      border-radius: 10px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* 备忘录头部 */
+    .np-header {
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 10px 8px;
+      gap: 6px;
+    }
+
+    .np-heading {
+      display: flex;
+      align-items: baseline;
+      gap: 7px;
+    }
+
+    .np-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--rt-ink);
+      letter-spacing: 0.01em;
+    }
+
+    .np-count {
+      font-size: 11.5px;
+      color: var(--rt-ink-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .np-compose {
+      width: 28px;
+      height: 28px;
+      display: grid;
+      place-items: center;
+      border-radius: 6px;
+      border: 1px solid var(--rt-outline);
+      background: var(--rt-btn);
+      color: var(--rt-ink);
+      box-shadow: inset -1.5px -1.5px 0 var(--rt-shade), inset 1.5px 1.5px 0 var(--rt-shine);
+      cursor: pointer;
+    }
+
+    .np-compose:hover {
+      background: var(--rt-btn-hover);
+    }
+
+    .np-compose:active {
+      background: var(--rt-btn-press);
+      box-shadow: inset 1.5px 1.5px 0 var(--rt-shade), inset -1.5px -1.5px 0 var(--rt-shine);
+    }
+
+    /* 胶囊式搜索框 */
+    .np-search-wrap {
+      flex: none;
+      padding: 0 10px 8px;
+    }
+
+    .np-search {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      height: 29px;
+      padding: 0 11px;
+      border-radius: 999px;
+      border: 1px solid var(--rt-hairline);
+      background: color-mix(in srgb, var(--rt-paper) 75%, transparent);
+      color: var(--rt-ink-muted);
+      transition: border-color 0.14s ease, background 0.14s ease;
+    }
+
+    .np-search:focus-within {
+      border-color: var(--rt-accent);
+      background: var(--rt-paper);
+    }
+
+    .np-search input {
+      flex: 1;
+      min-width: 0;
+      border: none;
+      outline: none;
+      background: transparent;
+      font: inherit;
+      font-size: 12.5px;
+      color: var(--rt-ink);
+    }
+
+    .np-search input::placeholder {
+      color: var(--rt-ink-faint);
+    }
+
+    .np-clear {
+      display: none;
+      place-items: center;
+      border: none;
+      background: transparent;
+      color: var(--rt-ink-faint);
+      cursor: pointer;
+      padding: 2px;
+    }
+
+    .np-clear.visible {
+      display: grid;
+    }
+
+    /* ============================================================
+       方案 2 核心样式：时间轴手记 · Timeline Journal
+       ============================================================ */
+    .np-list {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 2px 10px 10px;
+      scrollbar-width: thin;
+      scrollbar-color: color-mix(in srgb, var(--rt-ink) 22%, transparent) transparent;
+    }
+
+    .grp-block {
+      position: relative;
+      padding-left: 17px;
+      margin-bottom: 8px;
+    }
+
+    /* 左侧竖向时间轴线 */
+    .grp-block::before {
+      content: '';
+      position: absolute;
+      left: 5px;
+      top: 18px;
+      bottom: 2px;
+      width: 1.5px;
+      background: color-mix(in srgb, var(--g) 28%, var(--rt-hairline));
+    }
+
+    .grp-head {
+      position: relative;
+      display: flex;
+      align-items: center;
+      margin: 6px 0 5px -17px;
+    }
+
+    .grp-block:first-child .grp-head {
+      margin-top: 2px;
+    }
+
+    /* 日期分组胶囊标签 */
+    .grp-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 1.5px 8px 1.5px 6px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--g);
+      background: color-mix(in srgb, var(--g) 13%, var(--rt-paper));
+      border: 1px solid color-mix(in srgb, var(--g) 30%, transparent);
+    }
+
+    .grp-label::before {
+      content: '';
+      width: 5px;
+      height: 5px;
+      border-radius: 999px;
+      background: var(--g);
+    }
+
+    /* 单条备忘录 */
+    .note-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      width: 100%;
+      padding: 7px 9px;
+      margin-bottom: 4px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      text-align: left;
+      cursor: pointer;
+      font: inherit;
+      transition: background 0.12s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+    }
+
+    .note-card:hover {
+      background: color-mix(in srgb, var(--rt-paper) 56%, transparent);
+    }
+
+    /* 选中态：浮起成暖白纸片卡片 */
+    .note-card.is-selected {
+      background: var(--rt-paper);
+      border-color: color-mix(in srgb, var(--g) 45%, transparent);
+      box-shadow: 0 2px 6px -2px rgba(0, 0, 0, 0.11);
+    }
+
+    /* 轴线上的圆点节点 */
+    .tl-dot {
+      position: absolute;
+      left: -15.5px;
+      top: 12px;
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--rt-sidebar);
+      border: 1.5px solid color-mix(in srgb, var(--g) 55%, var(--rt-ink-faint));
+      transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+    }
+
+    .note-card.is-selected .tl-dot {
+      background: var(--g);
+      border-color: var(--g);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--g) 22%, transparent);
+    }
+
+    .note-top {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .note-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--rt-ink);
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+
+    .note-card.is-selected .note-title {
+      font-weight: 700;
+      color: color-mix(in srgb, var(--g) 48%, var(--rt-ink));
+    }
+
+    .note-date {
+      flex: none;
+      font-size: 11px;
+      color: var(--rt-ink-faint);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .note-card.is-selected .note-date {
+      color: var(--g);
+      font-weight: 600;
+    }
+
+    .note-preview {
+      font-size: 12px;
+      color: var(--rt-ink-muted);
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+
+    .empty-hint {
+      padding: 40px 12px;
+      text-align: center;
+      font-size: 12.5px;
+      color: var(--rt-ink-faint);
+    }
+
+    /* 底部操作栏 */
+    .np-footer {
+      flex: none;
+      height: 32px;
+      margin: 0 10px;
+      border-top: 1px solid var(--rt-hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--rt-ink-muted);
+    }
+
+    .np-foot-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 6px;
+      border: none;
+      border-radius: 5px;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      cursor: pointer;
+    }
+
+    .np-foot-btn:hover {
+      color: var(--rt-ink);
+      background: color-mix(in srgb, var(--rt-ink) 6%, transparent);
+    }
+
+    /* 右侧内容预览（上下文参考） */
+    .main-tabs {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 12px;
+      border-bottom: 1px solid var(--rt-hairline);
+      background: color-mix(in srgb, var(--rt-frame) 36%, var(--rt-paper));
+    }
+
+    .active-tab {
+      padding: 3px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      background: var(--rt-paper);
+      border: 1px solid color-mix(in srgb, var(--rt-outline) 45%, transparent);
+      color: var(--rt-ink);
+      max-width: 240px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .tag-chip {
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 4px;
+      background: var(--rt-code-bg);
+      color: var(--rt-code-fg);
+    }
+
+    .doc-body {
+      flex: 1;
+      padding: 22px 26px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .check-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      margin-bottom: 14px;
+      font-size: 14px;
+      line-height: 1.75;
+      color: var(--rt-ink);
+    }
+
+    .check-box {
+      width: 16px;
+      height: 16px;
+      margin-top: 4px;
+      flex: none;
+      border-radius: 4px;
+      border: 1.5px solid var(--rt-ink-faint);
+    }
+
+    .doc-note-box {
+      margin-top: 16px;
+      padding: 12px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--rt-hairline);
+      background: color-mix(in srgb, var(--rt-sidebar) 55%, var(--rt-paper));
+      font-size: 12.5px;
+      line-height: 1.7;
+      color: var(--rt-ink-muted);
+    }
+
+    .doc-note-box strong {
+      color: var(--rt-h2);
+    }
+
+    .doc-footer {
+      font-size: 11.5px;
+      color: var(--rt-ink-faint);
+      padding-top: 10px;
+      border-top: 1px solid var(--rt-hairline);
+      display: flex;
+      justify-content: space-between;
+    }
+  </style>
+</head>
+<body>
+  <div class="demo-bar">
+    <span class="demo-title">备忘录方案 2 · 时间轴手记（Timeline Journal）独立预览</span>
+    <button id="themeToggle" class="demo-btn" type="button">
+      <span id="themeDot" class="theme-dot"></span>
+      <span id="themeLabel">Retroma 浅色</span>
+    </button>
+  </div>
+
+  <div id="stage" class="stage-light rt-window">
+    <!-- 备忘录侧边栏 -->
+    <aside class="rt-notes">
+      <div class="np-header">
+        <div class="np-heading">
+          <span class="np-title">备忘录</span>
+          <span class="np-count" id="totalCount">4 条</span>
+        </div>
+        <button class="np-compose" type="button" title="新建备忘录" onclick="addDemoNote()">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        </button>
+      </div>
+
+      <div class="np-search-wrap">
+        <label class="np-search">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="searchInput" type="text" placeholder="搜索备忘录" spellcheck="false" />
+          <button id="clearBtn" class="np-clear" type="button" title="清除搜索" onclick="clearSearch()">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </label>
+      </div>
+
+      <div class="np-list" id="notesList" role="listbox" aria-label="备忘录列表"></div>
+
+      <div class="np-footer">
+        <button class="np-foot-btn" type="button" onclick="setStatus('打开备忘录文件夹')">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+          <span>打开文件夹</span>
+        </button>
+        <button class="np-foot-btn" type="button" onclick="setStatus('返回文件树')">返回文件</button>
+      </div>
+    </aside>
+
+    <!-- 右侧内容区 -->
+    <main class="rt-main">
+      <div class="main-tabs">
+        <span class="active-tab" id="activeTabTitle">目前混合角色 (AtA) 跑出来...</span>
+        <span class="tag-chip">方案 2 · 时间轴手记</span>
+      </div>
+
+      <div class="doc-body">
+        <div>
+          <div class="check-item">
+            <span class="check-box"></span>
+            <span id="memoHeading" style="font-weight: 600;">目前混合角色 (AtA) 跑出来的召回率问题</span>
+          </div>
+          <div class="check-item">
+            <span class="check-box"></span>
+            <span id="memoBody" style="color: var(--rt-ink-muted);">目前的召回率相比较于原论文略偏低，尝试调整多角色汇总策略，使最终 F1 趋近于 0.5。</span>
+          </div>
+
+          <div class="doc-note-box">
+            <strong>方案 2 设计要点：</strong><br />
+            1. 用左侧竖向时间轴串联「今天 / 昨天 / 过去 7 天」，每个时间段配一枚柔和彩色胶囊标签。<br />
+            2. 未选中条目无边框、轻盈通透；选中条目浮起成暖白纸片卡片，并同步点亮轴线上的实心圆点与光晕。<br />
+            3. 搜索框改为胶囊形态，标题与时间分置左右两端，视觉节奏干净舒适。
+          </div>
+        </div>
+
+        <div class="doc-footer">
+          <span>支持点击切换条目、实时搜索过滤、右上角新建演示条目</span>
+          <span id="statusText"></span>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const NOTES = [
+      {
+        id: 'n1',
+        group: '今天',
+        time: '00:50',
+        title: '目前混合角色 (AtA) 跑出来...',
+        preview: '目前的召回率相比较于原论文略偏低，看看怎么让 F1 趋近于 0.5',
+        body: '目前的召回率相比较于原论文略偏低，尝试分析目前这个混合角色 (AtA) 路径为何表现受限，以及如何让最终 F1 趋近于 0.5。'
+      },
+      {
+        id: 'n2',
+        group: '今天',
+        time: '00:23',
+        title: '如果不用langgraph，可以再...',
+        preview: '现在这七角色的效果还不错，考虑用纯 Python 状态机简化编排',
+        body: '现在这七角色的效果还不错，若去掉 langgraph 依赖，可以把流程收束成清晰的轻量循环，调试日志更直观。'
+      },
+      {
+        id: 'n3',
+        group: '昨天',
+        time: '星期一',
+        title: '问题',
+        preview: '[图片] 在将pdf标签关掉的时候侧边栏焦点偶现偏移',
+        body: '[图片] 记录：关闭 PDF 标签页切回 Markdown 文档时，需要检查侧边栏焦点恢复与滚动位置同步。'
+      },
+      {
+        id: 'n4',
+        group: '过去 7 天',
+        time: '星期三',
+        title: '区别不在公式，而在 TP/FP/F...',
+        preview: '995730291 996173706 对比两种匹配口径的混淆矩阵统计差异',
+        body: '区别不在公式本身，而在 TP / FP / FN 的语义匹配判定标准，两组基线需要统一在同一冻结评测器下重跑。'
+      }
+    ];
+
+    let selectedId = 'n1';
+    let query = '';
+    let isDark = false;
+    let statusTimer;
+
+    function renderList() {
+      const container = document.getElementById('notesList');
+      const q = query.trim().toLowerCase();
+      const filtered = q
+        ? NOTES.filter(n => (n.title + n.preview + n.body).toLowerCase().includes(q))
+        : NOTES;
+
+      document.getElementById('totalCount').textContent = `${NOTES.length} 条`;
+      document.getElementById('clearBtn').classList.toggle('visible', query.length > 0);
+
+      const active = NOTES.find(n => n.id === selectedId) || NOTES[0];
+      if (active) {
+        document.getElementById('activeTabTitle').textContent = active.title;
+        document.getElementById('memoHeading').textContent = active.title;
+        document.getElementById('memoBody').textContent = active.body;
+      }
+
+      if (!filtered.length) {
+        container.innerHTML = `<div class="empty-hint">没有找到“${query}”</div>`;
+        return;
+      }
+
+      const order = ['今天', '昨天', '过去 7 天'];
+      const groups = order
+        .map((label, idx) => ({ label, idx, items: filtered.filter(n => n.group === label) }))
+        .filter(g => g.items.length > 0);
+
+      container.innerHTML = groups.map(g => `
+        <div class="grp-block grp-${g.idx % 3}">
+          <div class="grp-head">
+            <span class="grp-label">${g.label}</span>
+          </div>
+          ${g.items.map(n => {
+            const sel = n.id === selectedId;
+            return `
+              <button type="button" class="note-card ${sel ? 'is-selected' : ''}" role="option" aria-selected="${sel}" onclick="selectNote('${n.id}')">
+                <span class="tl-dot"></span>
+                <div class="note-top">
+                  <span class="note-title">${n.title}</span>
+                  <span class="note-date">${n.time}</span>
+                </div>
+                <div class="note-preview">${n.preview}</div>
+              </button>
+            `;
+          }).join('')}
+        </div>
+      `).join('');
+    }
+
+    function selectNote(id) {
+      selectedId = id;
+      renderList();
+    }
+
+    function addDemoNote() {
+      const id = 'n' + Date.now();
+      const now = new Date();
+      const hh = String(now.getHours()).padStart(2, '0');
+      const mm = String(now.getMinutes()).padStart(2, '0');
+      NOTES.unshift({
+        id,
+        group: '今天',
+        time: `${hh}:${mm}`,
+        title: '新备忘录灵感记录',
+        preview: '刚新建的演示备忘录，用于体验时间轴顶部新增效果',
+        body: '这是一条刚创建的演示备忘录，用来查看时间轴节点、选中纸片卡片与搜索过滤效果。'
+      });
+      selectedId = id;
+      renderList();
+      setStatus('已新建 1 条演示备忘录');
+    }
+
+    function clearSearch() {
+      query = '';
+      document.getElementById('searchInput').value = '';
+      renderList();
+    }
+
+    function setStatus(msg) {
+      const el = document.getElementById('statusText');
+      el.textContent = msg;
+      clearTimeout(statusTimer);
+      statusTimer = setTimeout(() => { el.textContent = ''; }, 1800);
+    }
+
+    document.getElementById('searchInput').addEventListener('input', (e) => {
+      query = e.target.value;
+      renderList();
+    });
+
+    document.getElementById('themeToggle').addEventListener('click', () => {
+      isDark = !isDark;
+      const stage = document.getElementById('stage');
+      stage.classList.toggle('stage-dark', isDark);
+      stage.classList.toggle('stage-light', !isDark);
+      document.body.classList.toggle('dark-page', isDark);
+      document.getElementById('themeLabel').textContent = isDark ? 'Retroma 深色' : 'Retroma 浅色';
+      document.getElementById('themeDot').style.background = isDark ? '#7c76a8' : '#8fb38f';
+    });
+
+    renderList();
+  </script>
+</body>
+</html>
