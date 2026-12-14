@@ -49,7 +49,7 @@ describe('themes', () => {
     expect(contrastRatio(theme.muted, theme.background)).toBeGreaterThanOrEqual(4.5)
     expect(contrastRatio(theme.muted, theme.sidebar)).toBeGreaterThanOrEqual(4.5)
     expect(contrastRatio(theme.text, theme.toolbar)).toBeGreaterThanOrEqual(7)
-    // Selected sidebar rows use white (or black) text on the accent.
+    // Solid primary and destructive actions need readable labels.
     const tokens = deriveTokens(theme)
     expect(contrastRatio(tokens['--text-on-accent'], theme.accent)).toBeGreaterThanOrEqual(4.5)
     expect(contrastRatio(tokens['--text-on-danger'], tokens['--danger-fill'])).toBeGreaterThanOrEqual(4.5)
@@ -176,8 +176,10 @@ describe('readable chrome in every theme', () => {
     }
   })
 
-  it.each(THEMES.map((t) => [t.id, t] as const))('%s: code comments stay quiet but readable', (_id, theme) => {
-    expect(contrastRatio(theme.code.comment, theme.codeBackground)).toBeGreaterThanOrEqual(4.2)
+  it.each(THEMES.map((t) => [t.id, t] as const))('%s: every syntax role remains readable on code blocks', (_id, theme) => {
+    for (const [role, color] of Object.entries(theme.code)) {
+      expect(contrastRatio(color, theme.codeBackground), role).toBeGreaterThanOrEqual(4.5)
+    }
   })
 
   it('黄蜂 dark keeps every heading level warm, none a cold neutral gray', () => {

@@ -4,7 +4,7 @@
  * images and `[[wikilinks]]`, and resolves them to files. No Electron
  * dependency, so it is tested directly under Node.
  */
-import { promises as fs } from 'node:fs'
+import { FileIndex } from './file-index'
 import { basename } from 'node:path'
 import type { Backlink, GraphData, GraphNode } from '../shared/ipc'
 import { NoteResolver, parseWikiLink } from '../shared/link-resolve'
@@ -40,13 +40,16 @@ export function extractLinks(text: string): RawLink[] {
 
 /** Link targets in text whose code is already blanked out. */
 function linksIn(clean: string): RawLink[] {
-  const links: RawLink[] = []
-  for (const m of clean.matchAll(MD_LINK)) links.push({ target: m[1].replace(/^<|>$/g, ''), wiki: false })
-  for (const m of clean.matchAll(REF_DEF)) links.push({ target: m[1].replace(/^<|>$/g, ''), wiki: false })
+  return locatedLinks(clean).map(({ target, wiki }) => ({ target, wiki }))
+}
+
+function locatedLinks(clean: string): (RawLink & { at: number })[] {
+  const links: (RawLink & { at: number })[] = []
+  for (const m of clean.matchAll(MD_LINK)) links.push({ target: m[1].replace(/^<|>$/g, ''), wiki: false, at: m.index })
+  for (const m of clean.matchAll(REF_DEF)) links.push({ target: m[1].replace(/^<|>$/g, ''), wiki: false, at: m.index })
   for (const m of clean.matchAll(WIKI_LINK)) {
-    // [[name#heading|alias]] / [[name^block]] → name
     const { target } = parseWikiLink(m[1])
-    if (target) links.push({ target, wiki: true })
+    if (target) links.push({ target, wiki: true, at: m.index })
   }
   return links
 }
@@ -66,18 +69,41 @@ export class LinkResolver {
   }
 }
 
-interface CacheEntry {
-  mtimeMs: number
-  size: number
-  links: RawLink[]
+interface LinkLine { line: number; text: string; links: RawLink[] }
+
+function parseLines(body: Buffer): { value: LinkLine[]; bytes: number } {
+  const original = body.toString('utf8')
+  const clean = stripCode(original)
+  const found = locatedLinks(clean).sort((a, b) => a.at - b.at)
+  if (!found.length) return { value: [], bytes: 32 }
+  const lines = original.split(/\r?\n/)
+  const value: LinkLine[] = []
+  let bytes = 2 * original.length // slices may keep their parent string alive
+  let line = 1
+  let newline = clean.indexOf('\n')
+  for (const link of found) {
+    while (newline >= 0 && newline < link.at) { line++; newline = clean.indexOf('\n', newline + 1) }
+    let row = value.at(-1)
+    if (row?.line !== line) {
+      row = { line, text: lines[line - 1].trim().slice(0, 300), links: [] }
+      value.push(row)
+      bytes += 128 + 2 * row.text.length
+    }
+    row.links.push({ target: link.target, wiki: link.wiki })
+    bytes += 64 + 2 * link.target.length
+  }
+  return { value, bytes }
 }
 
-/** Builds graphs, re-reading only notes that changed since the last build. */
+/** Resolves cached source-line candidates against the current file listing on
+ * every query, so new or renamed notes can change an unchanged link's target. */
 export class GraphBuilder {
-  private cache = new Map<string, CacheEntry>()
+  private cache = new FileIndex(16 * 1024 * 1024, MAX_SCAN_BYTES, parseLines)
+  get reads(): number { return this.cache.reads }
 
-  async build(root: string): Promise<GraphData> {
-    const { files, truncated } = await listFiles(root)
+  async build(root: string, signal?: AbortSignal): Promise<GraphData> {
+    const { files, truncated } = await listFiles(root, undefined, signal)
+    this.cache.prune(files)
     const resolver = new LinkResolver(root, files)
     const nodes: GraphNode[] = []
     const index = new Map<string, number>()
@@ -95,19 +121,16 @@ export class GraphBuilder {
     const notes = files.filter((file) => isMarkdownName(file))
     for (const note of notes) indexOf(note, true)
     const edges = new Set<string>()
-    const seen = new Set<string>()
     for (const note of notes) {
-      seen.add(key(note))
-      const links = await this.linksOf(note)
+      const rows = await this.cache.get(note, signal)
       const from = indexOf(note, true)
-      for (const link of links) {
+      for (const row of rows ?? []) for (const link of row.links) {
         const target = resolver.resolve(note, link)
         if (!target || key(target.path) === key(note)) continue
         const to = indexOf(target.path, target.exists)
         edges.add(from < to ? `${from}:${to}` : `${to}:${from}`)
       }
     }
-    for (const cached of [...this.cache.keys()]) if (!seen.has(cached)) this.cache.delete(cached)
     return {
       root,
       nodes,
@@ -116,41 +139,24 @@ export class GraphBuilder {
     }
   }
 
-  /**
-   * Backlinks of a note: every line of another note that links to it, in
-   * path and line order. Unchanged notes without such a link are not re-read.
-   */
-  async backlinks(root: string, target: string): Promise<Backlink[]> {
-    const { files } = await listFiles(root)
+  async backlinks(root: string, target: string, signal?: AbortSignal): Promise<Backlink[]> {
+    const { files } = await listFiles(root, undefined, signal)
+    this.cache.prune(files)
     const resolver = new LinkResolver(root, files)
     const pointsHere = (from: string, link: RawLink) => key(resolver.resolve(from, link)?.path ?? '') === key(target)
     const out: Backlink[] = []
-    for (const note of files.filter((file) => isMarkdownName(file) && key(file) !== key(target))) {
-      if (!(await this.linksOf(note)).some((link) => pointsHere(note, link))) continue
-      let text: string
-      try {
-        text = await fs.readFile(note, 'utf8')
-      } catch {
-        continue
+    const notes = files.filter((file) => isMarkdownName(file) && key(file) !== key(target))
+    for (let i = 0; i < notes.length; i += 8) {
+      signal?.throwIfAborted()
+      const batch = notes.slice(i, i + 8)
+      const entries = await Promise.all(batch.map((path) => this.cache.get(path, signal)))
+      for (let j = 0; j < batch.length; j++) {
+        const path = batch[j]
+        for (const row of entries[j] ?? []) {
+          if (row.links.some((link) => pointsHere(path, link))) out.push({ path, line: row.line, text: row.text })
+        }
       }
-      const lines = text.split(/\r?\n/)
-      stripCode(text).split(/\r?\n/).forEach((clean, i) => {
-        if (linksIn(clean).some((link) => pointsHere(note, link))) out.push({ path: note, line: i + 1, text: lines[i].trim().slice(0, 300) })
-      })
     }
     return out.sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line)
-  }
-
-  private async linksOf(path: string): Promise<RawLink[]> {
-    try {
-      const stat = await fs.stat(path)
-      const cached = this.cache.get(key(path))
-      if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) return cached.links
-      const links = stat.size > MAX_SCAN_BYTES ? [] : extractLinks(await fs.readFile(path, 'utf8'))
-      this.cache.set(key(path), { mtimeMs: stat.mtimeMs, size: stat.size, links })
-      return links
-    } catch {
-      return []
-    }
   }
 }

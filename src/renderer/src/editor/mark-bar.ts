@@ -3,6 +3,7 @@
  * highlight colors, underline and (on marked text) clear. Reading mode shows
  * it on its own; edit mode adds the same controls to the format bar.
  */
+import { selectionTooltipCoords } from './selection-tooltip'
 import { EditorSelection, EditorState, type Extension, StateEffect, StateField } from '@codemirror/state'
 import { EditorView, showTooltip, type Tooltip, ViewPlugin } from '@codemirror/view'
 import { HIGHLIGHT_COLORS, HIGHLIGHT_LABELS, marksAt, type MarkStyle } from '../lib/highlight-mark'
@@ -60,9 +61,12 @@ export function appendMarkControls(dom: HTMLElement, state: EditorState, run: (i
     else button.append(Object.assign(document.createElement('span'), { className: 'cm-mark-dot' }))
     // mousedown, so the selection stays where it is.
     button.addEventListener('mousedown', (event) => {
+      if (event.button !== 0) return
       event.preventDefault()
       run(control.id)
     })
+    // Keyboard and assistive technologies synthesize click without mousedown.
+    button.addEventListener('click', (event) => { if (event.detail === 0) run(control.id) })
     dom.append(button)
   }
 }
@@ -152,7 +156,10 @@ function barTooltip(state: EditorState, run: (id: string) => void): Tooltip | nu
     end: main.to,
     above: true,
     arrow: false,
-    create: () => ({ dom: createMarkBar(state, run), offset: { x: 0, y: 6 } })
+    create: (view) => ({
+      dom: createMarkBar(state, run), offset: { x: 0, y: 6 },
+      getCoords: (pos) => selectionTooltipCoords(view, state.doc, pos)
+    })
   }
 }
 
@@ -166,8 +173,8 @@ export const markBarTheme = EditorView.baseTheme({
     gap: '1px',
     padding: '3px',
     borderRadius: '9px',
-    backgroundColor: 'var(--bg-popover)',
-    backdropFilter: 'blur(30px) saturate(1.8)',
+    backgroundColor: 'var(--bg-elevated)',
+    border: '1px solid var(--border-control)',
     boxShadow: 'var(--shadow-popover)',
     fontFamily: 'var(--font-ui)',
     userSelect: 'none'
@@ -186,6 +193,7 @@ export const markBarTheme = EditorView.baseTheme({
     background: 'transparent',
     cursor: 'default'
   },
+  '.cm-mark-btn:focus-visible': { outline: '2px solid var(--focus-ring)', outlineOffset: '-2px' },
   '.cm-mark-btn:hover': { backgroundColor: 'var(--bg-hover)' },
   '.cm-mark-btn[aria-pressed=true]': { backgroundColor: 'var(--accent-soft)' },
   '.cm-mark-dot': { width: '14px', height: '14px', borderRadius: '50%', boxShadow: 'inset 0 0 0 1px var(--border-subtle)' },

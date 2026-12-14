@@ -16,7 +16,11 @@
       onfocusin={() => ui.pauseToast(toast.id)}
       onfocusout={() => ui.resumeToast(toast.id)}
     >
-      <span class="dot"></span>
+      <span class="stamp" aria-hidden="true">
+        {#if toast.kind === 'success'}<Icon name="check" size={13} />
+        {:else if toast.kind === 'error'}<Icon name="x" size={13} />
+        {:else if toast.kind === 'warning'}!{:else}i{/if}
+      </span>
       <span class="message">{toast.message}</span>
       {#if toast.action}
         {@const action = toast.action}
@@ -64,30 +68,21 @@
     pointer-events: auto;
   }
 
-  .dot {
-    flex: none;
-    width: 8px;
-    height: 8px;
-    margin-top: 5px;
-    border-radius: 50%;
-    background: var(--accent);
+  /* Shape and punctuation distinguish severity without relying on colour. */
+  .stamp {
+    --ink: var(--text-secondary);
+    flex: none; display: grid; place-items: center; width: 18px; height: 19px;
+    border: 1px solid color-mix(in srgb, var(--ink) 55%, var(--border-control)); border-radius: 5px;
+    background: color-mix(in srgb, var(--ink) 7%, var(--bg-elevated));
+    color: var(--ink); font: 700 13px/1 Georgia, serif;
   }
-
-  .success .dot {
-    background: var(--success);
-  }
-
-  .warning .dot {
-    background: var(--warning);
-  }
-
-  .error .dot {
-    background: var(--danger);
-  }
+  .success .stamp { --ink: color-mix(in srgb, var(--success) 65%, var(--text-primary)); }
+  .warning .stamp { --ink: color-mix(in srgb, var(--warning) 55%, var(--text-primary)); }
+  .error .stamp { --ink: var(--danger); }
 
   .message {
     flex: 1;
-    line-height: 1.45;
+    min-width: 0; overflow-wrap: anywhere; line-height: 1.45;
   }
 
   .action {

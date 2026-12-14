@@ -31,4 +31,5 @@
     filter: blur(var(--backdrop-blur));
     transition: opacity 240ms var(--ease);
   }
+  @media (prefers-reduced-motion: reduce) { .image { transition: none; } }
 </style>

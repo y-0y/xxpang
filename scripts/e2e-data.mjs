@@ -408,7 +408,7 @@ try {
     row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
   })()`)
   await until(() => page.eval(`Boolean(document.querySelector('.menu .item'))`), 'file menu')
-  await page.eval(`[...document.querySelectorAll('.menu .item')].find((item) => item.textContent.trim().startsWith('Rename')).click()`)
+  await page.eval(`[...document.querySelectorAll('.menu .item')].find((item) => item.querySelector('kbd')?.textContent.trim() === 'F2').click()`)
   await until(() => center('#prompt-input'), 'rename prompt')
   await page.eval(`(() => {
     const input = document.querySelector('#prompt-input');

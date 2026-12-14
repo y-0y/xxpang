@@ -1,6 +1,6 @@
-// Settings › 插件: a header with the enabled count, one card per plugin with
-// its settings, permission pills and a details panel; switching a plugin off
-// folds its card and updates the count.
+// Settings › 插件: a compact catalog with optional details and permission labels.
+// Check switch persistence and the settings-to-data-viewer path, replacing only
+// the OS picker in this isolated Electron session.
 // Usage (after npm run build): node scripts/e2e-plugins-page.mjs [shotDir] [theme] [width] [height]
 import { spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
@@ -16,6 +16,8 @@ const documentPath = join(vault, '论文笔记.md')
 const documentText = '# 论文笔记\n'
 writeFileSync(documentPath, documentText)
 writeFileSync(join(vault, '参考论文.pdf'), '')
+const csvPath = join(vault, '样例数据.csv')
+writeFileSync(csvPath, '试验,结果\n本地样例,通过\n')
 writeFileSync(join(config, 'sessions.yaml'), `workspace: ${JSON.stringify(vault)}\nsidebarVisible: true\n`)
 const dark = ['drafting', 'slate', 'retroma', 'wasp', 'sujian'].includes(theme)
 writeFileSync(join(config, 'settings.yaml'), `appearance: ${dark ? 'dark' : 'light'}\n${dark ? 'darkTheme' : 'lightTheme'}: ${theme}\nautoSave: false\n`)
@@ -60,17 +62,17 @@ try {
 
   const state = () => page.eval(`({
     count: document.querySelector('.hero-count')?.textContent.replace(/\\s+/g, ''),
-    cards: [...document.querySelectorAll('.plugin')].map((c) => c.dataset.plugin + (c.classList.contains('off') ? ':off' : ':on') + ':' + (c.querySelector('.plugin-body') ? 'body' : '-')).join(' ')
+    cards: [...document.querySelectorAll('.plugin')].map((c) => c.dataset.plugin + (c.classList.contains('off') ? ':off' : ':on') + ':' + (c.querySelector('.plugin-body')?.getClientRects().length ? 'body' : '-')).join(' ')
   })`)
   let st = await state()
-  check('页头显示已启用数量，7 张卡片，开着的带设置区', st.count === '7/7已启用' && st.cards === 'webview:on:body pdf:on:body html:on:body data:on:body graph:on:body anchor:on:body reading-status:on:body', JSON.stringify(st))
+  check('页头显示已启用数量，8 个插件，默认折叠设置与权限', st.count === '8/8已启用' && st.cards === 'webview:on:- pdf:on:- html:on:- data:on:- graph:on:- anchor:on:- reading-status:on:- document-tasks:on:-', JSON.stringify(st))
+  await click(`${card('webview')} .disclosure`)
   const pills = await page.eval(`[...document.querySelectorAll('${card('webview')} .perm-pill')].map((p) => p.textContent.trim() + '|' + !!p.title).join(',')`)
   check('权限直接显示成标签，悬停看说明', pills === '网络（任意地址）|true,读取文档|true', pills)
   const badge = await page.eval(`document.querySelector('.hero-badge')?.textContent.trim()`)
   check('页头有本机运行的徽章', badge === '本机运行 · 不下载代码', badge)
   await shot('top')
 
-  await click(`${card('webview')} .disclosure`)
   const details = await page.eval(`(() => { const d = document.querySelector('${card('webview')} .details'); return d ? { heads: [...d.querySelectorAll('h4')].map((h) => h.textContent).join(), features: d.querySelectorAll('.features li').length, perms: d.querySelectorAll('.permission').length, label: document.querySelector('${card('webview')} .disclosure').textContent.trim() } : null })()`)
   check('「查看详情」展开功能和权限两栏，按钮变成「收起详情」', details && details.heads === '能做什么,需要的权限' && details.features > 0 && details.perms === 2 && details.label === '收起详情', JSON.stringify(details))
   await page.eval(`document.querySelector('.content')?.scrollTo?.(0, 0); document.querySelector('${card('webview')}').scrollIntoView({ block: 'start' })`); await sleep(250)
@@ -78,15 +80,51 @@ try {
   await click(`${card('webview')} .disclosure`)
   check('再点一次收起', await page.eval(`!document.querySelector('${card('webview')} .details')`))
 
+  await click(`${card('pdf')} .disclosure`)
+  check('展开后显示 PDF 设置', (await state()).cards.includes('pdf:on:body'))
   await click(`${card('pdf')} .switch`)
   st = await state()
-  check('关掉插件：卡片收起设置区，计数变成 6/7', st.count === '6/7已启用' && st.cards.includes('pdf:off:-'), JSON.stringify(st))
+  check('关掉插件：卡片收起设置区，计数变成 7/8', st.count === '7/8已启用' && st.cards.includes('pdf:off:-'), JSON.stringify(st))
   await shot('off')
   await sleep(600)
   check('开关状态保存到 settings.yaml', /^pluginPdf: false$/m.test(readFileSync(join(config, 'settings.yaml'), 'utf8')))
   await click(`${card('pdf')} .switch`)
   st = await state()
-  check('重新打开后恢复', st.count === '7/7已启用' && st.cards.includes('pdf:on:body'), JSON.stringify(st))
+  check('重新打开后恢复', st.count === '8/8已启用' && st.cards.includes('pdf:on:body'), JSON.stringify(st))
+
+  for (const [id, label] of [['webview','网页视图'],['pdf','PDF 阅读器'],['html','HTML 查看器'],['data','数据查看器'],['graph','关系图谱'],['anchor','Markdown 锚点与注释清理'],['reading-status','阅读状态']]) {
+    const icon = '.ribbon button[aria-label^="' + label + '："]'
+    await click(card(id) + ' .switch')
+    await until(() => page.eval('!document.querySelector(' + JSON.stringify(icon) + ')'), id + ' disable')
+    await click(card(id) + ' .switch')
+    await until(() => page.eval('!!document.querySelector(' + JSON.stringify(icon) + ')'), id + ' enable')
+    check('停用和重新启用会同步功能区入口：' + label, true)
+  }
+
+  // Intercept only the native dialog. The settings click, preload and IPC,
+  // exact picker filters, tab selection and CSV rendering stay real.
+  const dialog = "process.mainModule.require('electron').dialog"
+  await main.eval(`(() => {
+    const dialog = ${dialog}
+    globalThis.originalPicker = dialog.showOpenDialog
+    dialog.showOpenDialog = async (_window, options) => {
+      globalThis.dataPickerFilters = options.filters?.[0]?.extensions
+      return { canceled: false, filePaths: [${JSON.stringify(csvPath)}] }
+    }
+    return true
+  })()`)
+  try {
+    await click(`${card('data')} .disclosure`)
+    await click(`${card('data')} .plugin-body button`)
+    await until(() => page.eval("document.querySelector('.tab.selected .tab-title')?.textContent === '样例数据.csv'"), '打开样例数据文件')
+    await until(() => page.eval(`[...document.querySelectorAll('.data:not(.hidden) .body .cell-value')].some(cell => cell.textContent === '本地样例')`), '渲染 CSV 单元格')
+    const extensions = await main.eval('globalThis.dataPickerFilters')
+    check('数据查看器设置按钮使用 CSV / TSV / JSON，打开数据标签页', extensions?.join() === 'csv,tsv,json' && await page.eval(`!document.querySelector('.window[role="dialog"]')`), JSON.stringify(extensions))
+  } finally {
+    await main.eval(`${dialog}.showOpenDialog = globalThis.originalPicker; true`)
+  }
+  await click('.ribbon button[aria-label="设置"]')
+  await until(() => page.eval(`!!document.querySelector('.window[role="dialog"]')`), '重新打开设置')
 
   const row = (name) => `[...document.querySelectorAll('.tree .row')].find((r) => r.querySelector('.name')?.textContent === ${JSON.stringify(name)})`
   const mark = (name) => page.eval(`${row(name)}?.querySelector('.reading-status')?.getAttribute('aria-label').replace('阅读状态：', '') ?? null`)
@@ -124,7 +162,7 @@ try {
   await until(async () => (await mark('论文笔记.md')) === '已读', '已读标签')
   check('功能区能标记当前文件且正文未被改写', readFileSync(documentPath, 'utf8') === documentText)
 
-  await menu('论文笔记.md', 'Rename')
+  await menu('论文笔记.md', '重命名…')
   await until(() => page.eval(`Boolean(document.querySelector('#prompt-input'))`), '改名输入框')
   await page.eval(`(() => { const input = document.querySelector('#prompt-input'); input.value = '已整理.md'; input.dispatchEvent(new Event('input', { bubbles: true })) })()`)
   await page.eval(`document.querySelector('.prompt').requestSubmit()`)
@@ -144,7 +182,7 @@ try {
   await until(async () => (await mark('已整理.md')) === '已读', '重载后状态')
   check('重新打开界面后从本机恢复状态', (await mark('参考论文.pdf')) === '未读' && (await mark('已整理.md')) === '已读')
 
-  const longName = '长标题用于确认右键菜单宽度'.repeat(7) + '.md'
+  const longName = '长标题用于确认右键菜单宽度'.repeat(6) + '.md'
   const longPath = join(vault, longName)
   writeFileSync(longPath, '# 比较时使用的长标题\n')
   await main.eval(`${W}.webContents.send('app:open-paths', ${JSON.stringify({ dirs: [], files: [longPath] })})`)

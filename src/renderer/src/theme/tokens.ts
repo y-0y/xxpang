@@ -57,6 +57,20 @@ export function deriveTokens(spec: ThemeSpec): ThemeTokens {
     link: accent,
     listMarker: mix(spec.muted, bg, 0.85)
   }
+  // Keep selection on the same surface, not a second primary button. A quiet
+  // fill plus readable ink works for both theme-owned and user-chosen accents.
+  const selected = spec.sidebarActive ?? mix(accent, spec.sidebar, dark ? 0.17 : 0.12)
+  let selectedText = mix(accent, text, 0.36)
+  if (contrastRatio(selectedText, selected) < 4.5) selectedText = readableOn(selected)
+  // Focus must survive every panel, including Retroma's frame, rather than
+  // disappearing as a low-alpha wash where two adjacent surfaces meet.
+  const focusSurfaces = [...surfaces, selected, ...(retro ? [retro.frame, retro.button] : [])]
+  const softFocus = mix(accent, bg, 0.56)
+  let focus = softFocus
+  for (let step = 1; step <= 20 && focusSurfaces.some((surface) => contrastRatio(focus, surface) < 3); step++) {
+    focus = mix(accent, softFocus, step / 20)
+  }
+  if (focusSurfaces.some((surface) => contrastRatio(focus, surface) < 3)) focus = text
   return {
     '--bg-primary': bg,
     '--bg-primary-solid': bg,
@@ -66,14 +80,14 @@ export function deriveTokens(spec: ThemeSpec): ThemeTokens {
     '--bg-toolbar-solid': spec.toolbar,
     '--bg-elevated': spec.elevated,
     // Translucent material for popovers, menus and sheets (with backdrop blur).
-    '--bg-popover': withAlpha(spec.elevated, dark ? 0.82 : 0.8),
+    '--bg-popover': withAlpha(spec.elevated, dark ? 0.96 : 0.95),
     '--bg-hover': withAlpha(ink, dark ? 0.08 : 0.05),
     '--bg-active': withAlpha(ink, dark ? 0.13 : 0.08),
     '--bg-selected-muted': withAlpha(ink, dark ? 0.16 : 0.1),
     '--bg-code': spec.codeBackground,
     '--bg-inline-code': md.inlineCodeBackground,
     '--inline-code-border': md.inlineCodeBorder ?? 'transparent',
-    '--bg-input': dark ? withAlpha('#ffffff', 0.07) : '#ffffff',
+    '--bg-input': mix(spec.elevated, spec.sidebar, dark ? 0.78 : 0.85),
     '--bg-table-head': mix(text, bg, dark ? 0.06 : 0.035),
     '--bg-table-stripe': mix(text, bg, dark ? 0.025 : 0.015),
 
@@ -110,9 +124,9 @@ export function deriveTokens(spec: ThemeSpec): ThemeTokens {
 
     '--cursor': accent,
     '--selection': spec.selection ?? withAlpha(accent, dark ? 0.36 : 0.22),
-    '--sidebar-active': spec.sidebarActive ?? accent,
-    '--sidebar-active-text': readableOn(spec.sidebarActive ?? accent),
-    '--focus-ring': withAlpha(accent, dark ? 0.55 : 0.4),
+    '--sidebar-active': selected,
+    '--sidebar-active-text': selectedText,
+    '--focus-ring': focus,
     '--search-match': withAlpha(spec.warning, 0.2),
     // Light enough for the text on it to stay readable; an outline (editor/setup.ts) marks it as current.
     '--search-match-current': withAlpha(spec.warning, 0.38),
@@ -137,8 +151,8 @@ export function deriveTokens(spec: ThemeSpec): ThemeTokens {
     '--scrollbar': withAlpha(text, dark ? 0.24 : 0.2),
     '--scrollbar-hover': withAlpha(text, dark ? 0.4 : 0.36),
     '--shadow-popover': dark
-      ? '0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 12px 36px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.3)'
-      : '0 0 0 0.5px rgba(0, 0, 0, 0.12), 0 12px 36px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.06)',
+      ? '0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 8px 28px rgba(0, 0, 0, 0.34), 0 2px 6px rgba(0, 0, 0, 0.18)'
+      : '0 0 0 0.5px rgba(0, 0, 0, 0.12), 0 8px 28px rgba(0, 0, 0, 0.11), 0 2px 6px rgba(0, 0, 0, 0.05)',
     '--shadow-control': dark ? '0 0.5px 1px rgba(0, 0, 0, 0.4)' : '0 0.5px 1px rgba(0, 0, 0, 0.12)',
     '--overlay': dark ? 'rgba(0, 0, 0, 0.35)' : 'rgba(0, 0, 0, 0.12)',
 

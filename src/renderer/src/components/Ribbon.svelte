@@ -1,19 +1,24 @@
 <script lang="ts">
   import { formatKeySpec } from '../lib/keys'
+  import { shortcutHint } from '../lib/shortcut-hints'
   import { tooltip } from '../lib/tooltip'
   import { app, RIBBON_WIDTH } from '../state/app.svelte'
   import { runCommandById } from '../state/commands'
   import { openPluginSettings, PLUGIN_ACTIONS, PLUGINS, pluginContextMenu, type PluginInfo } from '../state/plugins'
   import { ui } from '../state/ui.svelte'
   import { notes } from '../state/notes.svelte'
+  import { tabs } from '../state/tabs.svelte'
   import Icon from './Icon.svelte'
+  import PluginGlyph from './PluginGlyph.svelte'
 
   /*
    * The ribbon: a narrow strip on the far left, always visible (also with
    * the sidebar hidden). The sidebar toggle on top, one button per enabled
    * plugin below it, settings at the bottom, as in Obsidian.
    */
-  const enabled = $derived(PLUGINS.filter((plugin) => app.settings[plugin.setting]))
+  const enabled = $derived(PLUGINS.filter((plugin) => !plugin.contextual && app.settings[plugin.setting]))
+  const viewer = $derived(tabs.active?.viewer?.type)
+  const currentPlugin = $derived(viewer === 'web' ? 'webview' : viewer)
 
   /** Menus open to the right of the strip. */
   function menuAt(event: MouseEvent, items: Parameters<typeof ui.showMenu>[2]) {
@@ -49,6 +54,11 @@
     {/if}
   </div>
 
+  <div class="rail-scroll">
+    <div class="navigation" role="group" aria-label="导航">
+      <button class="tool" aria-label="快速打开" use:tooltip={{ text: '快速打开', keys: shortcutHint('workspace.quickOpen'), side: 'right' }} onclick={() => runCommandById('workspace.quickOpen')}>
+        <Icon name="search" size={18} />
+      </button>
   <!-- Notes: always here, above the plugins. -->
   <button
     class="tool notes"
@@ -59,24 +69,32 @@
     onclick={() => notes.toggle()}
     oncontextmenu={(event) => menuAt(event, [{ label: '新建备忘录', hint: formatKeySpec('Mod-Alt-n', app.isMac), run: () => void notes.create() }])}
   >
-    <Icon name="notes" size={18} />
+    <PluginGlyph id="notes" />
   </button>
 
-  <div class="tools">
+  </div>
+  <div class="tools" role="group" aria-label="插件">
     {#each enabled as plugin (plugin.id)}
       <button
-        class="tool"
+        class="tool module"
+        class:module-active={currentPlugin === plugin.id}
+        aria-current={currentPlugin === plugin.id ? 'page' : undefined}
+        data-plugin-id={plugin.id}
         aria-label={`${plugin.name}：${PLUGIN_ACTIONS[plugin.id].label}`}
         use:tooltip={{ text: `${plugin.name} · ${PLUGIN_ACTIONS[plugin.id].label.replace('…', '')}（右键更多）`, side: 'right' }}
         onclick={PLUGIN_ACTIONS[plugin.id].run}
         oncontextmenu={(event) => pluginMenu(event, plugin)}
       >
-        <Icon name={plugin.icon} size={18} />
+        <PluginGlyph id={plugin.id} />
       </button>
     {/each}
   </div>
 
+  </div>
   <div class="bottom">
+    <button class="tool" aria-label="命令面板" use:tooltip={{ text: '命令面板', keys: shortcutHint('view.palette'), side: 'right' }} onclick={() => runCommandById('view.palette')}>
+      <Icon name="command" size={17} />
+    </button>
     <button
       class="tool"
       aria-label="设置"
@@ -112,18 +130,31 @@
     -webkit-app-region: drag;
   }
 
-  .tools {
+  .rail-scroll {
     display: flex;
+    flex: 1 1 0;
     flex-direction: column;
     align-items: center;
+    min-height: 0;
+    width: 100%;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    padding: 3px 0;
+  }
+
+  .navigation, .tools, .bottom {
+    display: grid;
+    justify-items: center;
     gap: 4px;
+  }
+
+  .tools:not(:empty), .bottom {
+    border-top: 1px solid var(--separator);
+    margin-top: 6px;
     padding-top: 6px;
   }
 
-  .bottom {
-    margin-top: auto;
-    padding-bottom: 10px;
-  }
+  .bottom { padding-bottom: 6px; }
 
   .tool {
     -webkit-app-region: no-drag;
@@ -150,27 +181,19 @@
     background: var(--bg-active);
   }
 
-  /* Notes sits on its own above the plugins, separated by a short rule. */
-  .tool.notes {
-    margin-top: 6px;
-  }
-
-  .tool.notes::after {
-    content: '';
-    position: absolute;
-    bottom: -6px;
-    width: 18px;
-    border-top: 1px solid var(--separator);
-  }
-
-  .tool.notes {
-    position: relative;
-  }
-
   .tool.on {
+    box-shadow: inset 2px 0 var(--text-accent);
     color: var(--accent);
     background: var(--accent-soft);
   }
+
+  .tool.module-active {
+    background: var(--bg-active);
+    box-shadow: inset 2px 0 var(--text-accent);
+  }
+
+  .tool.module:active :global(.module-glyph),
+  .tool.notes:active :global(.module-glyph) { opacity: 0.82; }
 
   .tool:focus-visible {
     outline: none;

@@ -6,6 +6,8 @@
   import { motion } from '../lib/motion'
   import { tooltip } from '../lib/tooltip'
   import { ui } from '../state/ui.svelte'
+  import '../styles/viewer-controls.css'
+  import { call } from '../lib/api'
   import Icon from './Icon.svelte'
 
   /**
@@ -16,30 +18,45 @@
   const MIN = 0.1
   const MAX = 8
 
-  let diagram = $state<{ kind: DiagramKind; svg: string; width: number; height: number } | null>(null)
+  let diagram = $state<{ title: string; src: string; svg?: string; width: number; height: number } | null>(null)
   let stage: HTMLDivElement | undefined = $state()
   let zoom = $state(1)
   let x = $state(0)
   let y = $state(0)
   let dragging = $state(false)
   let drag: { id: number; x: number; y: number } | null = null
+  let previousFocus: HTMLElement | null = null
+
+  $effect(() => {
+    ui.imagePreviewOpen = !!diagram && !diagram.svg
+  })
 
   onMount(() => {
     const open = (event: Event) => {
       const { kind, svg } = (event as CustomEvent<{ kind: DiagramKind; svg: string }>).detail
       const size = naturalSize(kind, svg) ?? { width: 800, height: 600 }
-      diagram = { kind, svg, ...size }
+      diagram = { title: `${DIAGRAM_LABEL[kind]} 图`, src: svgImageSrc(svg), svg, ...size }
       void tick().then(fit)
     }
+    const openImage = (event: Event) => {
+      previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      const img = (event as CustomEvent<HTMLImageElement>).detail
+      diagram = { title: img.alt || '图片', src: img.currentSrc, width: img.naturalWidth, height: img.naturalHeight }
+      void tick().then(fit)
+    }
+    window.addEventListener('xxpang:image-view', openImage)
     window.addEventListener('xxpang:diagram-view', open)
-    return () => window.removeEventListener('xxpang:diagram-view', open)
+    return () => {
+      window.removeEventListener('xxpang:image-view', openImage)
+      window.removeEventListener('xxpang:diagram-view', open)
+    }
   })
 
   function fit() {
     if (!diagram || !stage) return
     const pad = 48
     const fitted = Math.min((stage.clientWidth - pad) / diagram.width, (stage.clientHeight - pad) / diagram.height)
-    zoom = Math.min(MAX, Math.max(MIN, fitted))
+    zoom = diagram.svg ? Math.min(MAX, Math.max(MIN, fitted)) : Math.min(1, fitted)
     x = (stage.clientWidth - diagram.width * zoom) / 2
     y = (stage.clientHeight - diagram.height * zoom) / 2
   }
@@ -49,7 +66,7 @@
     if (!stage) return
     const px = cx ?? stage.clientWidth / 2
     const py = cy ?? stage.clientHeight / 2
-    const next = Math.min(MAX, Math.max(MIN, zoom * factor))
+    const next = Math.min(MAX, Math.max(diagram?.svg ? MIN : 0.001, zoom * factor))
     x = px - (px - x) * (next / zoom)
     y = py - (py - y) * (next / zoom)
     zoom = next
@@ -68,7 +85,7 @@
   function onWheel(event: WheelEvent) {
     event.preventDefault()
     const unit = event.deltaMode === 1 ? 33 : 1
-    if (event.ctrlKey || event.metaKey) {
+    if (!diagram?.svg || event.ctrlKey || event.metaKey) {
       const { cx, cy } = local(event)
       zoomAt(Math.exp(-(event.deltaY * unit) / 400), cx, cy)
       return
@@ -106,12 +123,54 @@
   }
 
   async function copySvg() {
-    if (!diagram) return
-    ui.toast((await copyText(diagram.svg)) ? '已复制 SVG。' : '复制失败。', 'success')
+    if (!diagram?.svg) return
+    const copied = await copyText(diagram.svg)
+    ui.toast(copied ? '已复制 SVG。' : '复制失败。', copied ? 'success' : 'error')
+  }
+
+  async function pictureAction(save: boolean) {
+    const { src, title } = diagram!
+    const local = src.startsWith('xxpang-img:')
+    const link = document.createElement('a')
+    link.download = title
+    let url = src
+    try {
+      if (save && /^https?:\/\//i.test(src)) {
+        await call('image:download', src)
+        return
+      }
+      if (local) {
+        const path = decodeURIComponent(new URL(src).pathname.slice(1))
+        const { data, type } = await call('image:read', path)
+        url = URL.createObjectURL(new Blob([data as BlobPart], { type }))
+        link.download = path.split(/[\\/]/).pop()!
+      }
+      if (save) {
+        link.href = url
+        link.click()
+        return
+      }
+      const img = new Image()
+      img.crossOrigin = 'anonymous'
+      img.src = url
+      await img.decode()
+      const canvas = new OffscreenCanvas(img.naturalWidth, img.naturalHeight)
+      canvas.getContext('2d')!.drawImage(img, 0, 0)
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': await canvas.convertToBlob() })])
+      ui.toast('已复制图片', 'success')
+    } catch {
+      ui.toast(save ? '下载图片失败' : '复制图片失败', 'error')
+    } finally {
+      if (local) URL.revokeObjectURL(url)
+    }
   }
 
   function close() {
+    onPointerUp()
     diagram = null
+    const target = previousFocus
+    previousFocus = null
+    if (target) void tick().then(() => target.focus({ preventScroll: true }))
   }
 
   function onKeydown(event: KeyboardEvent) {
@@ -130,30 +189,43 @@
 
 <svelte:window onkeydowncapture={onKeydown} onresize={() => diagram && fit()} />
 
+{#snippet zoomControls()}
+  <button class="tool" aria-label="缩小" use:tooltip={{ text: '缩小', keys: '-' }} onclick={() => zoomAt(0.8)}>
+    <Icon name="minus" size={15} />
+  </button>
+  <button class="zoom" aria-label="实际大小" use:tooltip={{ text: '实际大小（1:1）', keys: '1' }} onclick={() => actualSize()}>
+    {Math.round(zoom * 100)}%
+  </button>
+  <button class="tool" aria-label="放大" use:tooltip={{ text: '放大', keys: '+' }} onclick={() => zoomAt(1.25)}>
+    <Icon name="plus" size={15} />
+  </button>
+{/snippet}
+
 {#if diagram}
-  <div class="overlay" transition:fade={{ duration: motion(140) }}>
-    <div class="viewer material" role="dialog" aria-label="查看图表" transition:zoomIn={{ start: 0.96, duration: motion(170) }}>
+  <div class="overlay" class:picture={!diagram.svg} transition:fade={{ duration: motion(140) }}>
+    <div class="viewer material" class:viewer-instruments={!!diagram.svg} role="dialog" aria-label={diagram.svg ? '查看图表' : '查看图片'} transition:zoomIn={{ start: 0.96, duration: motion(170) }}>
       <header>
         <span class="title">
-          <span class="dot"></span>
-          {DIAGRAM_LABEL[diagram.kind]} 图
+          {#if diagram.svg}<Icon name="layers" size={17} />{/if}
+          {diagram.title}
         </span>
-        <span class="hint">Ctrl+滚轮缩放 · 滚轮或拖动平移 · 双击切换 1:1 / 适应</span>
-        <div class="tools">
-          <button class="tool" aria-label="缩小" use:tooltip={{ text: '缩小', keys: '-' }} onclick={() => zoomAt(0.8)}>
-            <Icon name="minus" size={15} />
-          </button>
-          <button class="zoom" aria-label="实际大小" use:tooltip={{ text: '实际大小（1:1）', keys: '1' }} onclick={() => actualSize()}>
-            {Math.round(zoom * 100)}%
-          </button>
-          <button class="tool" aria-label="放大" use:tooltip={{ text: '放大', keys: '+' }} onclick={() => zoomAt(1.25)}>
-            <Icon name="plus" size={15} />
-          </button>
-          <button class="tool" aria-label="适应窗口" use:tooltip={{ text: '适应窗口', keys: '0' }} onclick={fit}>
-            <Icon name="fit-width" size={15} />
-          </button>
+        <span class="hint">{diagram.svg ? 'Ctrl+滚轮缩放 · 滚轮或拖动平移 · 双击切换 1:1 / 适应' : `${diagram.width} × ${diagram.height}`}</span>
+        <div class="tools" class:instrument-bank={!!diagram.svg} role="group" aria-label={diagram.svg ? '图表工具' : '图片工具'}>
+          {#if diagram.svg}
+            {@render zoomControls()}
+            <button class="tool" aria-label="适应窗口" use:tooltip={{ text: '适应窗口', keys: '0' }} onclick={fit}>
+              <Icon name="fit-width" size={15} />
+            </button>
+          {:else}
+            <button class="tool" aria-label="复制图片" use:tooltip={{ text: '复制图片' }} onclick={() => pictureAction(false)}>
+              <Icon name="copy" size={17} />
+            </button>
+            <button class="tool" aria-label="下载图片" use:tooltip={{ text: '下载图片' }} onclick={() => pictureAction(true)}>
+              <Icon name="download" size={18} />
+            </button>
+          {/if}
           <span class="sep"></span>
-          <button class="text-btn" onclick={copySvg}>复制 SVG</button>
+          {#if diagram.svg}<button class="text-btn" onclick={copySvg}>复制 SVG</button>{/if}
           <button class="tool" aria-label="关闭" use:tooltip={{ text: '关闭', keys: 'Esc' }} onclick={close}>
             <Icon name="x" size={14} />
           </button>
@@ -172,20 +244,24 @@
         ondblclick={onDoubleClick}
       >
         <img
-          src={svgImageSrc(diagram.svg)}
-          alt={`${DIAGRAM_LABEL[diagram.kind]} 图`}
+          src={diagram.src}
+          alt={diagram.title}
           draggable="false"
-          style:width="{diagram.width * zoom}px"
-          style:height="{diagram.height * zoom}px"
-          style:transform="translate({x}px, {y}px)"
+          style:width="{diagram.width * (diagram.svg ? zoom : 1)}px"
+          style:height="{diagram.height * (diagram.svg ? zoom : 1)}px"
+          style:transform="translate({x}px, {y}px) scale({diagram.svg ? 1 : zoom})"
         />
       </div>
+      {#if !diagram.svg}
+        <div class="zoom-bar">{@render zoomControls()}</div>
+      {/if}
     </div>
   </div>
 {/if}
 
 <style>
   .overlay {
+    -webkit-app-region: no-drag;
     position: fixed;
     inset: 0;
     z-index: 70;
@@ -222,11 +298,11 @@
     color: var(--text-bright);
   }
 
-  .dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--accent);
+  @media (max-width: 540px) {
+    .viewer { width: calc(100vw - 16px); height: calc(100vh - 20px); }
+    header { height: auto; min-height: 44px; padding: 6px; flex-wrap: wrap; gap: 4px; }
+    .hint { display: none; }
+    .tools { margin-inline-start: auto; }
   }
 
   .hint {
@@ -302,6 +378,75 @@
       radial-gradient(circle, color-mix(in srgb, var(--text-primary) 10%, transparent) 1px, transparent 1.2px) 0 0 / 22px 22px,
       var(--bg-code);
     touch-action: none;
+  }
+
+  .picture {
+    background: rgba(18, 17, 28, 0.9);
+  }
+
+  .picture .viewer {
+    width: 100%;
+    height: 100%;
+    background: transparent;
+    border-radius: 0;
+    --text-primary: white;
+    --text-bright: white;
+    --text-secondary: #eeeef6;
+    --text-tertiary: #bbbaca;
+    --bg-hover: #ffffff24;
+  }
+
+  .picture header {
+    border: none;
+    padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 12px);
+    padding-left: calc(env(titlebar-area-x, 0px) + 16px);
+  }
+
+  .picture .tool {
+    -webkit-app-region: no-drag;
+    width: 36px;
+    height: 36px;
+    cursor: pointer;
+    border-radius: 9px;
+  }
+
+  .picture .tool:active {
+    background: #ffffff38;
+  }
+
+  .picture .tool:last-child:hover {
+    background: #b33445;
+    color: white;
+  }
+
+  .picture .sep {
+    background: #ffffff38;
+  }
+
+  .zoom-bar {
+    display: flex;
+    align-self: center;
+    align-items: center;
+    padding: 4px 6px;
+    margin-bottom: 10px;
+    background: #1c1b2bee;
+    border: 1px solid #ffffff24;
+    border-radius: 13px;
+    box-shadow: 0 4px 16px #0003;
+  }
+
+  .picture .tools {
+    flex: none;
+  }
+
+  .picture .title {
+    max-width: 40vw;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .picture .stage {
+    background: transparent;
   }
 
   .stage.dragging {

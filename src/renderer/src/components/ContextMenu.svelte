@@ -57,7 +57,9 @@
   function onKeydown(event: KeyboardEvent) {
     const buttons = [...(menuEl?.querySelectorAll<HTMLButtonElement>('button') ?? [])]
     const current = buttons.indexOf(document.activeElement as HTMLButtonElement)
-    if (event.key === 'Escape') ui.closeMenu()
+    if (event.key === 'Home') buttons[0]?.focus()
+    else if (event.key === 'End') buttons.at(-1)?.focus()
+    else if (event.key === 'Escape') ui.closeMenu()
     else if (event.key === 'ArrowDown' || event.key === 'ArrowRight') buttons[(current + 1) % buttons.length]?.focus()
     else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') buttons[(current - 1 + buttons.length) % buttons.length]?.focus()
     else return
@@ -155,10 +157,10 @@
   .item {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 24px;
+    justify-content: flex-start;
+    gap: 9px;
     width: 100%;
-    height: 24px;
+    min-height: 28px;
     padding: 0 10px;
     border: none;
     border-radius: 5px;
@@ -175,6 +177,8 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+
+  .item-label { flex: 1; }
 
   .item :is(kbd, .check) {
     flex: none;
@@ -215,19 +219,22 @@
     background: color-mix(in srgb, var(--retro-button) 93%, var(--retro-frame));
   }
 
-  .tabs-menu .item[aria-checked='true']:is(:hover, :focus-visible) {
-    background: var(--accent);
-  }
-
+  .tabs-menu .item[aria-checked='true']:is(:hover, :focus-visible),
   .item:hover,
   .item:focus-visible {
-    color: var(--text-on-accent);
-    background: var(--accent);
+    color: var(--sidebar-active-text);
+    background: var(--sidebar-active);
+  }
+
+  .item:focus-visible,
+  .choice:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
   }
 
   .item:hover kbd,
   .item:focus-visible kbd {
-    color: var(--text-on-accent);
+    color: inherit;
   }
 
   .item.danger {
@@ -238,6 +245,7 @@
   .item.danger:focus-visible {
     color: var(--text-on-danger);
     background: var(--danger-fill);
+    outline-color: currentColor;
   }
 
   .check {

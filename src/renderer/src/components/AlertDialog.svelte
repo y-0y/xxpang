@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte'
   import { fade, scale } from 'svelte/transition'
-  import appIcon from '../assets/app-icon.png'
+  import Icon from './Icon.svelte'
   import { motion } from '../lib/motion'
   import { ui, type AlertRequest } from '../state/ui.svelte'
 
@@ -79,17 +79,12 @@
       bind:this={card}
       transition:scale={{ start: 0.92, duration: motion(160) }}
     >
-      <div class="icon">
-        <img src={appIcon} alt="" draggable="false" />
+      <div class="seal" class:warning={request.icon === 'warning'} aria-hidden="true">
         {#if request.icon === 'warning'}
-          <span class="badge" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="22" height="22">
-              <path d="M12 2.8 22.6 21H1.4z" fill="#ffb31a" stroke="#ffffff" stroke-width="1.6" stroke-linejoin="round" />
-              <path d="M12 9v5.5" stroke="#3a2a00" stroke-width="2.2" stroke-linecap="round" />
-              <circle cx="12" cy="17.6" r="1.25" fill="#3a2a00" />
-            </svg>
-          </span>
-        {/if}
+          <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10.5 4.5a1.75 1.75 0 0 1 3 0l7.2 13a1.6 1.6 0 0 1-1.4 2.4H4.7a1.6 1.6 0 0 1-1.4-2.4z"/><path d="M12 8.6v5.3m0 2.8v.1"/>
+          </svg>
+        {:else}<Icon name="bookmark" size={22} />{/if}
       </div>
 
       <h2 id="alert-message">{request.message}</h2>
@@ -127,43 +122,29 @@
     background: var(--overlay);
   }
 
-  /* A macOS-style alert: icon on top, centered text, full-width buttons. */
+  /* A short, left-aligned decision note; the symbol is secondary to the message. */
   .alert {
     display: flex;
     flex-direction: column;
-    align-items: center;
-    width: min(300px, calc(100vw - 48px));
+    align-items: flex-start;
+    width: min(350px, calc(100vw - 32px));
+    max-height: calc(100dvh - 24px);
+    overflow-y: auto;
     padding: 22px 18px 16px;
     border-radius: 14px;
-    text-align: center;
+    text-align: start;
   }
 
-  .icon {
-    position: relative;
-    width: 60px;
-    height: 60px;
-    margin-bottom: 12px;
+  .seal {
+    display: grid; place-items: center; flex: none; width: 36px; height: 36px;
+    margin-bottom: 12px; color: var(--text-secondary); background: var(--bg-sidebar-solid);
+    border: 1px solid var(--border-control); border-radius: 10px;
   }
-
-  .icon img {
-    width: 100%;
-    height: 100%;
-    border-radius: 14px;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
-    user-select: none;
-  }
-
-  .badge {
-    position: absolute;
-    right: -6px;
-    bottom: -5px;
-    display: grid;
-    filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.3));
-  }
+  .seal.warning { color: color-mix(in srgb, var(--warning) 55%, var(--text-primary)); }
 
   h2 {
     margin: 0;
-    font-size: 13.5px;
+    font-size: 15px;
     font-weight: 700;
     line-height: 1.45;
     color: var(--text-bright);

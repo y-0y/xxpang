@@ -9,6 +9,6 @@ describe('Markdown palettes', () => {
       expect(contrastRatio(color, theme.background)).toBeGreaterThanOrEqual(4.5)
     }
     expect(contrastRatio(md.inlineCode, md.inlineCodeBackground)).toBeGreaterThanOrEqual(4.5)
-    expect(contrastRatio(md.strikethrough, theme.background)).toBeGreaterThanOrEqual(3)
+    expect(contrastRatio(md.strikethrough, theme.background)).toBeGreaterThanOrEqual(4.5)
   })
 })

@@ -13,13 +13,13 @@
     const width = el.offsetWidth
     const height = el.offsetHeight
     if (tip.side === 'right') {
-      left = Math.min(tip.rect.right + 8, window.innerWidth - width - 6)
+      left = Math.max(6, Math.min(tip.rect.right + 8, window.innerWidth - width - 6))
       top = Math.max(6, Math.min(tip.rect.top + tip.rect.height / 2 - height / 2, window.innerHeight - height - 6))
       return
     }
     const below = tip.rect.bottom + 6
     left = Math.max(6, Math.min(tip.rect.left + tip.rect.width / 2 - width / 2, window.innerWidth - width - 6))
-    top = below + height > window.innerHeight - 6 ? tip.rect.top - height - 6 : below
+    top = Math.max(6, below + height > window.innerHeight - 6 ? tip.rect.top - height - 6 : below)
   })
 </script>
 
@@ -46,21 +46,22 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    max-width: 320px;
+    max-width: min(320px, calc(100vw - 12px));
     padding: 4px 8px;
     border-radius: 6px;
     font-size: 12px;
     line-height: 1.35;
     color: var(--text-primary);
     background: var(--bg-popover);
-    backdrop-filter: blur(20px) saturate(1.8);
+    border: 1px solid var(--border-subtle);
+    backdrop-filter: blur(12px);
     box-shadow: var(--shadow-popover);
     pointer-events: none;
   }
 
   /* Line breaks in the text start new lines (file times in the sidebar). */
   span {
-    white-space: pre-line;
+    min-width: 0; overflow-wrap: anywhere; white-space: pre-line;
   }
 
   kbd {

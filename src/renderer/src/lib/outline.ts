@@ -174,9 +174,15 @@ export function extractHeadings(text: string): Heading[] {
 
 /** Index of the heading that contains `line` (the last one at or above it). */
 export function activeHeadingIndex(headings: Heading[], line: number): number {
-  let index = -1
-  for (let i = 0; i < headings.length && headings[i].line <= line; i++) index = i
-  return index
+  // Headings are in document order. Scrolling near the end of a long outline
+  // should not revisit every preceding heading for each visible line.
+  let lo = 0, hi = headings.length
+  while (lo < hi) {
+    const mid = lo + Math.floor((hi - lo) / 2)
+    if (headings[mid].line <= line) lo = mid + 1
+    else hi = mid
+  }
+  return lo - 1
 }
 
 /**

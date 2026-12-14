@@ -1,0 +1,39 @@
+/* The search strip is part of the document surface; never covers its first lines. */
+.document-find {
+  display: grid; gap: 5px; padding: 6px 12px;
+  font: 12px/1.4 var(--font-ui); color: var(--text-primary); background: var(--bg-toolbar);
+}
+.document-find [hidden] { display: none !important; }
+.document-find .find-row, .document-find .find-options, .document-find .find-replace {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px; min-width: 0;
+}
+.document-find .find-field {
+  flex: 1 1 12em; min-width: 6em; max-width: 32em; height: 30px;
+  display: flex; align-items: center; gap: 7px; padding: 0 7px; border-radius: 7px;
+  background: var(--paper-control); border: 1px solid var(--paper-control-edge); color: var(--text-secondary);
+}
+.document-find .find-field:focus-within { border-color: var(--text-accent); }
+.document-find svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.document-find .find-field input, .document-find .find-replace input {
+  flex: 1; min-width: 0; width: 100%; padding: 2px 0; border: 0; background: transparent;
+  color: var(--text-primary); font: inherit;
+}
+.document-find .find-field input:focus-visible { outline: none; }
+.document-find .find-count { flex: none; color: var(--text-secondary); font: 11px var(--font-ui); font-variant-numeric: tabular-nums; }
+.document-find button { margin: 0; background: transparent; border: 1px solid transparent; border-radius: 6px; color: var(--text-secondary); font: inherit; }
+.document-find .find-icon { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; }
+.document-find .find-action { padding: 3px 7px; background: var(--paper-control); border-color: var(--paper-control-edge); }
+.document-find button:enabled:hover, .document-find button[aria-expanded=true] { background: var(--bg-hover); color: var(--text-primary); }
+.document-find button:disabled { opacity: .45; }
+.document-find .find-options { padding-top: 4px; border-top: 1px solid var(--separator); gap: 6px 12px; }
+.document-find .find-options label { display: inline-flex; gap: 3px; align-items: center; color: var(--text-secondary); }
+.document-find .find-options input { accent-color: var(--accent); }
+.document-find .find-replace input { max-width: 25em; min-width: 6em; height: 28px; border: 1px solid var(--paper-control-edge); padding-inline: 7px; border-radius: 6px; background: var(--paper-control); }
+.document-find .find-context { display: flex; align-items: baseline; gap: 8px; min-width: 0; max-width: 72em; color: var(--text-secondary); }
+.document-find .line-stamp { flex: none; font-variant-numeric: tabular-nums; }
+.document-find .find-excerpt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.document-find .find-excerpt mark { color: var(--text-primary); background: var(--search-match-current); }
+.cm-content .cm-lp-table-wrap :is(td,th).doc-find-cell { outline: 2px solid var(--text-accent); outline-offset: -2px; }
+@media(forced-colors: active) {
+  .document-find .find-field:focus-within, .document-find button:focus-visible, .cm-content .doc-find-cell { outline: 2px solid Highlight; }
+}

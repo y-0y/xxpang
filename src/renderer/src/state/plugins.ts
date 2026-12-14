@@ -13,9 +13,10 @@ import { app } from './app.svelte'
 import { tabs } from './tabs.svelte'
 import { ui, type MenuEntry, type PickerItem } from './ui.svelte'
 import { workspace } from './workspace.svelte'
+import { openDocumentTasks } from './document-tasks.svelte'
 import { openReadingStatus } from './reading-status.svelte'
 
-export type PluginId = 'webview' | 'pdf' | 'html' | 'data' | 'graph' | 'anchor' | 'reading-status'
+export type PluginId = 'webview' | 'pdf' | 'html' | 'data' | 'graph' | 'anchor' | 'reading-status' | 'document-tasks'
 
 export interface PluginInfo {
   id: PluginId
@@ -24,7 +25,9 @@ export interface PluginInfo {
   version: string
   summary: string
   /** Setting that switches the plugin on. */
-  setting: keyof Pick<Settings, 'pluginWebView' | 'pluginPdf' | 'pluginHtml' | 'pluginData' | 'pluginGraph' | 'pluginAnchor' | 'pluginReadingStatus'>
+  setting: keyof Pick<Settings, 'pluginWebView' | 'pluginPdf' | 'pluginHtml' | 'pluginData' | 'pluginGraph' | 'pluginAnchor' | 'pluginReadingStatus' | 'pluginDocumentTasks'>
+  /** Context-only tools belong near the document, not on the persistent rail. */
+  contextual?: boolean
   features: string[]
   permissions: { label: string; detail: string }[]
 }
@@ -147,6 +150,20 @@ export const PLUGINS: PluginInfo[] = [
       '状态保存在本机。通过 xxpang 改名或移动文件时，状态跟着文件走。'
     ],
     permissions: [{ label: '本机状态记录', detail: '阅读状态单独保存在应用配置目录，文件正文保持原样。' }]
+  },
+  {
+    id: 'document-tasks',
+    name: '本文待办',
+    icon: 'task-list',
+    version: '1.0.0',
+    setting: 'pluginDocumentTasks',
+    contextual: true,
+    summary: '把散落在当前 Markdown 里的复选项按章节收在一起，点一下回到原文。',
+    features: [
+      '从大纲右上角、更多菜单或命令面板打开，不占用左侧功能区。可以查看待完成、已完成或全部。',
+      '清单读取当前标签页，包括尚未保存的修改。阅读模式只定位；在编辑或源码模式可以勾选，也可以撤销。'
+    ],
+    permissions: [{ label: '当前文档', detail: '仅使用当前编辑缓冲区，不扫描文件夹、不联网。主动切换完成状态使用编辑器的正常保存和撤销机制。' }]
   }
 ]
 
@@ -203,21 +220,33 @@ export function openWebPicker(): void {
   })
 }
 
-export async function openPdfDialog(): Promise<void> {
-  if (!pluginEnabled('pdf')) {
-    ui.toast('请先在 设置 › 插件 中启用「PDF 阅读器」。', 'info')
-    return
-  }
+async function openPluginFiles(kind: 'pdf' | 'html' | 'data'): Promise<void> {
+  const file = tabs.fileOf(tabs.active)
+  const base = file ? dirname(file) : workspace.root
   try {
-    const base = tabs.active?.path ? dirname(tabs.active.path) : workspace.root
-    const paths = await call('dialog:open-files', base ?? null)
+    const paths = await call('dialog:open-files', base ?? null, kind)
     for (const path of paths) await tabs.openPath(path)
   } catch (error) {
     ui.toast(errorMessage(error), 'error')
   }
 }
 
+export async function openPdfDialog(): Promise<void> {
+  if (!pluginEnabled('pdf')) {
+    ui.toast('请先在 设置 › 插件 中启用「PDF 阅读器」。', 'info')
+    return
+  }
+  await openPluginFiles('pdf')
+}
+
 export function openPluginSettings(): void {
+  ui.settingsPlugin = null
+  ui.settingsSection = 'plugins'
+  ui.settingsOpen = true
+}
+
+function inspectPlugin(id: PluginId): void {
+  ui.settingsPlugin = id
   ui.settingsSection = 'plugins'
   ui.settingsOpen = true
 }
@@ -227,9 +256,10 @@ export const PLUGIN_ACTIONS: Record<PluginId, { label: string; run: () => void }
   webview: { label: '打开网页…', run: () => openWebPicker() },
   pdf: { label: '打开 PDF…', run: () => void openPdfDialog() },
   html: { label: '打开 HTML 文件…', run: () => void openHtmlDialog() },
-  data: { label: '打开 CSV / JSON 文件…', run: () => void openDataDialog() },
+  data: { label: '打开 CSV / TSV / JSON 文件…', run: () => void openDataDialog() },
   graph: { label: '打开关系图谱', run: () => void tabs.openGraph() },
   anchor: { label: '清理 Markdown 锚点与注释…', run: () => openAnchorPicker() },
+  'document-tasks': { label: '查看本文待办', run: openDocumentTasks },
   'reading-status': {
     label: '标记当前文件…',
     run: () => {
@@ -425,7 +455,7 @@ export function openAnchorPicker(): void {
       else if (item.id === 'clean-active-anchors') cleanActiveAnchors({ anchors: true, comments: false })
       else if (item.id === 'clean-active-comments') cleanActiveAnchors({ anchors: false, comments: true })
       else if (item.id === 'clean-folder') void cleanWorkspaceAnchors()
-      else openPluginSettings()
+      else inspectPlugin('anchor')
     }
   })
 }
@@ -435,13 +465,7 @@ export async function openHtmlDialog(): Promise<void> {
     ui.toast('请先在 设置 › 插件 中启用「HTML 查看器」。', 'info')
     return
   }
-  try {
-    const base = tabs.active?.path ? dirname(tabs.active.path) : workspace.root
-    const paths = await call('dialog:open-files', base ?? null)
-    for (const path of paths) await tabs.openPath(path)
-  } catch (error) {
-    ui.toast(errorMessage(error), 'error')
-  }
+  await openPluginFiles('html')
 }
 
 export async function openDataDialog(): Promise<void> {
@@ -449,13 +473,7 @@ export async function openDataDialog(): Promise<void> {
     ui.toast('请先在 设置 › 插件 中启用「数据查看器」。', 'info')
     return
   }
-  try {
-    const base = tabs.active?.path ? dirname(tabs.active.path) : workspace.root
-    const paths = await call('dialog:open-files', base ?? null)
-    for (const path of paths) await tabs.openPath(path)
-  } catch (error) {
-    ui.toast(errorMessage(error), 'error')
-  }
+  await openPluginFiles('data')
 }
 
 /** Right-click menu of a plugin icon. */
@@ -463,7 +481,7 @@ export function pluginContextMenu(plugin: PluginInfo): MenuEntry[] {
   return [
     { label: PLUGIN_ACTIONS[plugin.id].label, run: PLUGIN_ACTIONS[plugin.id].run },
     'separator',
-    { label: '插件设置…', run: openPluginSettings },
+    { label: '插件设置…', run: () => inspectPlugin(plugin.id) },
     { label: `关闭「${plugin.name}」`, run: () => void app.updateSettings({ [plugin.setting]: false }) }
   ]
 }

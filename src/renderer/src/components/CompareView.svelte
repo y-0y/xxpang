@@ -24,6 +24,16 @@
   let expanded = $state(new Set<number>())
   let current = $state(-1)
   let body: HTMLDivElement | undefined = $state()
+  let dialog: HTMLDivElement | undefined = $state()
+  // A comparison is read-only. Keep tab navigation inside it, and return to
+  // the original document or command when the comparison is dismissed.
+  $effect(() => {
+    const req = request
+    if (!req) return
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    void tick().then(() => { if (ui.compare === req) dialog?.focus({ preventScroll: true }) })
+    return () => { if (!ui.compare && previous?.isConnected) previous.focus({ preventScroll: true }) }
+  })
 
   $effect(() => {
     // A new comparison starts folded, at its first change.
@@ -75,7 +85,16 @@
   }
 
   function onKeydown(event: KeyboardEvent) {
-    if (!request) return
+    if (!request || ui.alertRequest || event.isComposing) return
+    if (event.key === 'Tab') {
+      const controls = [...(dialog?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)') ?? [])]
+      const n = controls.indexOf(document.activeElement as HTMLElement)
+      if (controls.length && (n < 0 || (!event.shiftKey && n === controls.length - 1) || (event.shiftKey && n === 0))) {
+        controls[event.shiftKey ? controls.length - 1 : 0].focus()
+        event.preventDefault()
+      }
+      return
+    }
     if (event.key === 'Escape') close()
     else if (event.key === 'ArrowDown' || (event.key === 'F7' && !event.shiftKey)) void goTo(current + 1)
     else if (event.key === 'ArrowUp' || (event.key === 'F7' && event.shiftKey)) void goTo(current - 1)
@@ -89,15 +108,15 @@
 
 {#if request}
   <div class="overlay" transition:fade={{ duration: motion(140) }}>
-    <div class="viewer material" role="dialog" aria-label="比较版本" transition:scale={{ start: 0.97, duration: motion(170) }}>
+    <div class="viewer material" role="dialog" aria-modal="true" aria-label="比较版本" tabindex="-1" bind:this={dialog} transition:scale={{ start: 0.97, duration: motion(170) }}>
       <header>
-        <span class="title">比较</span>
-        <span class="stats">
+        <span class="title"><Icon name="layers" size={16} />版本比较</span>
+        <span class="stats" role="status">
           {#if stats.changes === 0}
             两个版本内容相同
           {:else}
-            <span class="added">+{stats.added}</span>
-            <span class="removed">−{stats.removed}</span>
+            <span class="added" title="新增行数">+{stats.added}</span>
+            <span class="removed" title="移除行数">−{stats.removed}</span>
             · {stats.changes} 处修改{current >= 0 ? `（第 ${current + 1} 处）` : ''}
           {/if}
         </span>
@@ -121,8 +140,8 @@
         </div>
       </header>
       <div class="columns">
-        <div class="col-title old" title={request.leftTitle}>{request.leftTitle}</div>
-        <div class="col-title new" title={request.rightTitle}>{request.rightTitle}</div>
+        <div class="col-title old" title={request.leftTitle}><span class="folio" aria-hidden="true">A</span>{request.leftTitle}</div>
+        <div class="col-title new" title={request.rightTitle}><span class="folio" aria-hidden="true">B</span>{request.rightTitle}</div>
       </div>
       <div class="body" bind:this={body}>
         {#each items as item (item.type === 'row' ? `r${item.index}` : `f${item.from}`)}
@@ -173,12 +192,14 @@
     align-items: center;
     gap: 14px;
     flex: none;
-    height: 44px;
-    padding: 0 10px 0 16px;
+    min-height: 44px;
+    padding: 6px 10px 6px 16px;
+    box-sizing: border-box;
     border-bottom: 1px solid var(--separator);
   }
 
   .title {
+    display: inline-flex; align-items: center; gap: 7px; flex: none;
     font-size: 13px;
     font-weight: 600;
     color: var(--text-bright);
@@ -191,7 +212,7 @@
     font-size: 12px;
     white-space: nowrap;
     text-overflow: ellipsis;
-    color: var(--text-tertiary);
+    color: var(--text-secondary);
   }
 
   .added {
@@ -264,7 +285,16 @@
     background: color-mix(in srgb, var(--accent) 85%, black);
   }
 
+  .viewer { outline: none; }
+  .viewer :is(button,input):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+  .folio {
+    display: inline-grid; place-items: center; width: 19px; height: 19px;
+    margin-right: 7px; border: 1px solid var(--border-control); border-radius: 4px;
+    font: 600 11px/1 var(--font-code); color: var(--text-secondary);
+    background: var(--bg-elevated);
+  }
   .columns {
+    background: var(--bg-toolbar);
     display: grid;
     grid-template-columns: 1fr 1fr;
     flex: none;
@@ -295,7 +325,7 @@
 
   .row {
     display: grid;
-    grid-template-columns: 44px 1fr 44px 1fr;
+    grid-template-columns: 44px minmax(0,1fr) 44px minmax(0,1fr);
     min-height: 1.6em;
   }
 
@@ -366,5 +396,14 @@
   .fold:hover {
     color: var(--text-primary);
     background: var(--bg-hover);
+  }
+  @media (max-width: 650px) {
+    .viewer { width: calc(100vw - 16px); height: calc(100vh - 24px); }
+    header { flex-wrap: wrap; gap: 3px 10px; padding: 6px 10px; }
+    .tools { flex-wrap: wrap; }
+    .stats { flex-basis: 50%; }
+    .row { grid-template-columns: 28px minmax(0,1fr) 28px minmax(0,1fr); }
+    .num { padding-right: 3px; }
+    .col-title { padding-inline: 6px; }
   }
 </style>

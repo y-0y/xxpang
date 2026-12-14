@@ -133,13 +133,12 @@ async function createWindow(initialFile?: string | null): Promise<EditorWindow> 
     show: false,
     title: 'xxpang',
     backgroundColor: background,
-    // Native caption buttons on every platform: traffic lights on macOS,
-    // minimize / maximize / close overlaid on the toolbar elsewhere.
+    // Windows uses renderer controls so image previews can hide them completely.
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'hidden',
     ...(process.platform === 'darwin'
       ? { trafficLightPosition: { x: 14, y: 13 } }
       : {
-          titleBarOverlay: {
+          titleBarOverlay: process.platform !== 'win32' && {
             color: background,
             symbolColor: nativeTheme.shouldUseDarkColors ? '#e5e5e7' : '#1d1d1f',
             height: TITLE_BAR_HEIGHT
@@ -296,7 +295,9 @@ function start(): void {
     smokeAnimate: Boolean(smokeScreenshot && process.env.XXPANG_SMOKE_ANIMATE)
   }
 
-  session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
+  session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
+    callback(permission === 'clipboard-sanitized-write' && details.isMainFrame && windows.has(contents.id))
+  })
 
   registerIpc({
     store,

@@ -1,5 +1,5 @@
 /**
- * Folder icons: every folder gets one of 20 small line-icon designs, each in
+ * Folder icons: every folder gets one of 20 cut-paper symbols, each in
  * its own soft color. A folder receives a random design the first time it
  * shows up (opened, created or dragged in), avoiding designs its sibling
  * folders already use, and keeps it after that: the choice is saved in the
@@ -8,7 +8,7 @@
 
 export interface FolderIconDesign {
   /** Also the glyph's name in FOLDER_GLYPHS. */
-  id: string
+  id: FolderGlyph
   /** OKLCH hue of the icon's color. */
   hue: number
 }
@@ -64,6 +64,28 @@ export const FOLDER_GLYPHS = {
 
 export type FolderGlyph = keyof typeof FOLDER_GLYPHS
 
+/** Explicit, persistent choice of the ordinary folder outline, never used for automatic assignment. */
+export const PLAIN_FOLDER = 'folder' as const
+export const ICON_GROUPS = ['学习工作', '创作表达', '生活收藏'] as const
+type IconGroup = typeof ICON_GROUPS[number]
+export const ICON_INFO = {
+  book: ['书本', '学习工作'], bulb: ['灵感', '创作表达'], flask: ['实验', '学习工作'],
+  code: ['代码', '学习工作'], palette: ['调色盘', '创作表达'], music: ['音乐', '创作表达'],
+  camera: ['相机', '创作表达'], globe: ['世界', '生活收藏'], heart: ['喜爱', '生活收藏'],
+  star: ['星标', '生活收藏'], leaf: ['叶子', '生活收藏'], cap: ['学位帽', '学习工作'],
+  compass: ['指南针', '生活收藏'], coffee: ['咖啡', '生活收藏'], contact: ['通讯录', '学习工作'],
+  box: ['归档', '学习工作'], chart: ['图表', '学习工作'], pen: ['写作', '创作表达'],
+  calendar: ['日历', '学习工作'], image: ['图片', '创作表达']
+} as const satisfies Record<FolderGlyph, readonly [string, IconGroup]>
+
+export function matchFolderIcons(query: string, group?: IconGroup) {
+  const term = query.trim().toLowerCase()
+  return FOLDER_ICONS.filter(({ id }) => {
+    const [label, category] = ICON_INFO[id]
+    return (!group || group === category) && [id, label, category].some((v) => v.includes(term))
+  })
+}
+
 /** Ten hues around the wheel, two designs each. */
 export const FOLDER_ICONS: readonly FolderIconDesign[] = [
   { id: 'heart', hue: 25 },
@@ -88,7 +110,7 @@ export const FOLDER_ICONS: readonly FolderIconDesign[] = [
   { id: 'pen', hue: 330 }
 ]
 
-const BY_ID = new Map(FOLDER_ICONS.map((d) => [d.id, d]))
+const BY_ID = new Map<string, FolderIconDesign>(FOLDER_ICONS.map((d) => [d.id, d]))
 
 export function folderIconDesign(id: string | undefined): FolderIconDesign | undefined {
   return id ? BY_ID.get(id) : undefined
@@ -96,18 +118,19 @@ export function folderIconDesign(id: string | undefined): FolderIconDesign | und
 
 /** A soft icon color for the design: darker on light sidebars, lighter on dark ones. */
 export function folderIconColor(design: FolderIconDesign, dark: boolean): string {
-  return dark ? oklchHex(0.78, 0.09, design.hue) : oklchHex(0.53, 0.11, design.hue)
+  return dark ? oklchHex(0.78, 0.064, design.hue) : oklchHex(0.50, 0.074, design.hue)
 }
 
 /**
  * A random design, avoiding the ones `siblings` already use; when all are
  * taken, a random one among the least used.
  */
-export function pickFolderIcon(siblings: readonly string[], random: () => number = Math.random): string {
-  const uses = new Map(FOLDER_ICONS.map((d) => [d.id, 0]))
+export function pickFolderIcon(siblings: readonly string[], random: () => number = Math.random, exclude?: string): FolderGlyph {
+  const uses = new Map<string, number>(FOLDER_ICONS.map((d) => [d.id, 0]))
   for (const id of siblings) if (uses.has(id)) uses.set(id, uses.get(id)! + 1)
-  const fewest = Math.min(...uses.values())
-  const candidates = FOLDER_ICONS.filter((d) => uses.get(d.id) === fewest)
+  const eligible = FOLDER_ICONS.filter(({ id }) => id !== exclude)
+  const fewest = Math.min(...eligible.map(({ id }) => uses.get(id)!))
+  const candidates = eligible.filter((d) => uses.get(d.id) === fewest)
   return candidates[Math.min(candidates.length - 1, Math.floor(random() * candidates.length))].id
 }
 
@@ -120,9 +143,15 @@ export function folderKey(path: string): string {
 export function rebaseFolderIcons(map: Readonly<Record<string, string>>, oldPath: string, newPath: string): Record<string, string> {
   const from = folderKey(oldPath)
   const to = folderKey(newPath)
-  return Object.fromEntries(
-    Object.entries(map).map(([key, id]) => [key === from ? to : key.startsWith(from + '\\') ? to + key.slice(from.length) : key, id])
-  )
+  // The refreshed tree may already have auto-assigned an icon at the new path.
+  // A moved user's choice always wins, independent of map insertion order.
+  const next: Record<string, string> = {}
+  const moved: Record<string, string> = {}
+  for (const [key, id] of Object.entries(map)) {
+    if (key === from || key.startsWith(from + '\\')) moved[to + key.slice(from.length)] = id
+    else next[key] = id
+  }
+  return { ...next, ...moved }
 }
 
 /** Forgets the icons of `path` and everything under it. */
@@ -139,7 +168,7 @@ export function normalizeFolderIcons(raw: unknown): Record<string, string> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
   const out: Record<string, string> = {}
   for (const [path, id] of Object.entries(raw as Record<string, unknown>).slice(0, MAX_SAVED)) {
-    if (typeof id === 'string' && BY_ID.has(id) && ABSOLUTE.test(path)) out[folderKey(path)] = id
+    if (typeof id === 'string' && (id === PLAIN_FOLDER || BY_ID.has(id)) && ABSOLUTE.test(path)) out[folderKey(path)] = id
   }
   return out
 }

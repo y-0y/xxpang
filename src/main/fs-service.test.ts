@@ -1,7 +1,7 @@
 import { promises as fs } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, parse } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   assertSafeToTrash,
   createFile,
@@ -328,22 +328,123 @@ describe('statEntry', () => {
   })
 })
 
-describe('saving keeps the file itself', () => {
-  it('keeps the creation time and leaves no temp file behind', async () => {
-    const file = join(dir, 'note.md')
-    await fs.writeFile(file, 'old text')
-    const created = (await fs.stat(file)).birthtimeMs
-    await new Promise((r) => setTimeout(r, 1100))
-    const result = await writeTextFile({ path: file, text: 'new text', eol: '\n', bom: false, expectedMtimeMs: null, overwrite: true })
-    expect(result.status).toBe('saved')
-    expect(await fs.readFile(file, 'utf8')).toBe('new text')
-    const after = await fs.stat(file)
-    // Some file systems do not record creation times (0); there is nothing to keep then.
-    if (created > 0) expect(after.birthtimeMs).toBe(created)
-    expect(after.mtimeMs).toBeGreaterThan(created)
-    expect((await fs.readdir(dir)).filter((n) => n.endsWith('.tmp'))).toEqual([])
+describe('staged atomic saves', () => {
+  function save(path: string, text: string) {
+    return writeTextFile({ path, text, eol: '\n', bom: false, expectedMtimeMs: null, overwrite: true })
+  }
+
+  it('publishes only the complete staged bytes; a failed publish preserves the original', async () => {
+    const path = join(dir, 'note.md')
+    const old = 'before\r\n中文旧文', next = 'after\n中文新文'
+    await fs.writeFile(path, old)
+    const publish = vi.spyOn(fs, 'rename').mockImplementationOnce(async (from, to) => {
+      expect(to).toBe(path)
+      expect(await fs.readFile(path, 'utf8')).toBe(old)
+      expect(await fs.readFile(from, 'utf8')).toBe(next)
+      throw Object.assign(new Error('injected publish failure'), { code: 'EIO' })
+    })
+    try {
+      await expect(save(path, next)).rejects.toMatchObject({ code: 'EIO' })
+      expect(publish).toHaveBeenCalledTimes(1)
+    } finally { publish.mockRestore() }
+    expect(await fs.readFile(path, 'utf8')).toBe(old)
+    expect(await fs.readdir(dir)).toEqual(['note.md'])
+    expect((await save(path, next)).status).toBe('saved')
+    expect(await fs.readFile(path, 'utf8')).toBe(next)
   })
 
+  it('routes an external edit during staging through the usual conflict result', async () => {
+    const path = join(dir, 'note.md')
+    await fs.writeFile(path, 'old')
+    const { mtimeMs } = await fs.stat(path)
+    const access = vi.spyOn(fs, 'access').mockImplementationOnce(async () => {
+      // The baseline has been captured; make the race deterministic.
+      await fs.writeFile(path, 'newer external draft')
+    })
+    try {
+      const result = await writeTextFile({ path, text: 'my edit', eol: '\n', bom: false, expectedMtimeMs: mtimeMs, overwrite: false })
+      expect(result).toEqual({ status: 'conflict', diskMtimeMs: (await fs.stat(path)).mtimeMs })
+    } finally { access.mockRestore() }
+    expect(await fs.readFile(path, 'utf8')).toBe('newer external draft')
+  })
+
+  it('discards a partly written stage without changing the original', async () => {
+    const path = join(dir, 'note.md')
+    await fs.writeFile(path, 'old')
+    const open = fs.open.bind(fs)
+    const stage = vi.spyOn(fs, 'open').mockImplementationOnce(async (...args) => {
+      expect(args[0]).not.toBe(path)
+      expect(args[1]).toBe('wx')
+      const file = await open(...args)
+      vi.spyOn(file, 'writeFile').mockImplementationOnce(async () => {
+        await file.write('partial')
+        throw Object.assign(new Error('injected disk full'), { code: 'ENOSPC' })
+      })
+      return file
+    })
+    try { await expect(save(path, 'new')).rejects.toMatchObject({ code: 'ENOSPC' }) }
+    finally { stage.mockRestore() }
+    expect(await fs.readFile(path, 'utf8')).toBe('old')
+    expect(await fs.readdir(dir)).toEqual(['note.md'])
+  })
+
+  it('rechecks the destination on a transient replacement failure instead of overwriting later edits', async () => {
+    const path = join(dir, 'note.md')
+    await fs.writeFile(path, 'old')
+    const publish = vi.spyOn(fs, 'rename').mockImplementationOnce(async () => {
+      await fs.writeFile(path, 'changed elsewhere')
+      throw Object.assign(new Error('temporarily locked'), { code: 'EBUSY' })
+    })
+    try {
+      await expect(save(path, 'my edit')).rejects.toMatchObject({ code: 'EAGAIN' })
+      expect(publish).toHaveBeenCalledTimes(1)
+    } finally { publish.mockRestore() }
+    expect(await fs.readFile(path, 'utf8')).toBe('changed elsewhere')
+    expect(await fs.readdir(dir)).toEqual(['note.md'])
+  })
+
+  it('does not unlink another entry if exclusive stage creation fails', async () => {
+    const path = join(dir, 'note.md')
+    await fs.writeFile(path, 'old')
+    const open = vi.spyOn(fs, 'open').mockRejectedValueOnce(Object.assign(new Error('stage collision'), { code: 'EEXIST' }))
+    const rm = vi.spyOn(fs, 'rm')
+    try {
+      await expect(save(path, 'new')).rejects.toMatchObject({ code: 'EEXIST' })
+      expect(rm).not.toHaveBeenCalled()
+    } finally { open.mockRestore(); rm.mockRestore() }
+    expect(await fs.readFile(path, 'utf8')).toBe('old')
+  })
+
+  it.skipIf(process.platform === 'win32')('preserves basic permission bits', async () => {
+    const path = join(dir, 'note.md')
+    await fs.writeFile(path, 'old', { mode: 0o640 })
+    await fs.chmod(path, 0o640)
+    await save(path, 'new')
+    expect((await fs.stat(path)).mode & 0o777).toBe(0o640)
+  })
+
+  it('refuses to split hard links and Save As leaves both original names unchanged', async () => {
+    const path = join(dir, 'note.md'), alias = join(dir, 'alias.md')
+    await fs.writeFile(path, 'old')
+    await fs.link(path, alias)
+    await expect(save(alias, 'new')).rejects.toMatchObject({ code: 'EMLINK' })
+    await save(join(dir, 'new.md'), 'new')
+    expect(await fs.readFile(path, 'utf8')).toBe('old')
+    expect(await fs.readFile(alias, 'utf8')).toBe('old')
+    expect((await fs.stat(alias)).nlink).toBe(2)
+  })
+
+  it.skipIf(process.platform === 'win32')('does not replace a symlink or a dangling symlink', async () => {
+    const path = join(dir, 'note.md'), alias = join(dir, 'alias.md')
+    await fs.writeFile(path, 'old')
+    await fs.symlink(path, alias)
+    await expect(save(alias, 'new')).rejects.toMatchObject({ code: 'EMLINK' })
+    expect(await fs.readFile(path, 'utf8')).toBe('old')
+    await fs.unlink(path)
+    await expect(save(alias, 'new')).rejects.toMatchObject({ code: 'EMLINK' })
+    expect((await fs.lstat(alias)).isSymbolicLink()).toBe(true)
+    expect(await fs.readdir(dir)).toEqual(['alias.md'])
+  })
   it('writes a shorter text without leftovers of the longer one', async () => {
     const file = join(dir, 'short.md')
     await fs.writeFile(file, 'a much longer old text')

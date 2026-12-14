@@ -16,12 +16,13 @@ import { runExport, svgToPng } from './export'
 import { BACKGROUND_EXTENSIONS, deleteBackground, importBackground, listBackgrounds } from './backgrounds'
 import { basename, join } from 'node:path'
 import { PlantUmlService } from './plantuml'
-import { GraphBuilder } from './graph'
+import { WorkspaceQueries } from './workspace-queries'
 import { isImagePath, readImage, saveImage } from './images'
 import { readPdfFile } from './plugins'
+import { openFileOptions } from './open-file-dialog'
 import { htmlViewer } from './html-viewer'
 import { captureRect, captureSharp } from './capture'
-import { searchFolder } from './search'
+import { DraftStore } from './drafts'
 import { HistoryStore } from './history'
 import { cacheDir } from './paths'
 import { createNote, listNotes, notesDir, setPinned } from './notes'
@@ -131,6 +132,17 @@ export function registerIpc(deps: IpcDeps): void {
     })
   }
 
+  const drafts = new DraftStore(join(store.dir, 'recovery-drafts'))
+  const checkRecoveryWindow = (context: EditorWindow) => {
+    if (!context.primary) throw new Error('请在主窗口处理上次运行的恢复草稿。')
+  }
+  handleWindow('drafts:put', (c, tab, value) => drafts.put(c.window.webContents.id, tab, value))
+  handleWindow('drafts:clear', (c, tab) => drafts.clear(c.window.webContents.id, tab))
+  handleWindow('drafts:clear-window', (c) => drafts.clearWindow(c.window.webContents.id))
+  handleWindow('drafts:list', (c) => c.primary ? drafts.list() : [])
+  handleWindow('drafts:read', (c, id) => { checkRecoveryWindow(c); return drafts.read(id) })
+  handleWindow('drafts:discard', (c, id) => { checkRecoveryWindow(c); return drafts.discard(id) })
+  handleWindow('drafts:adopt', (c, id, tab) => { checkRecoveryWindow(c); return drafts.adopt(id, c.window.webContents.id, tab) })
   handle('app:info', () => deps.info)
   handle('app:window-shortcut', () => deps.getWindowShortcut())
   handleWindow('app:take-launch-paths', (context) => {
@@ -222,15 +234,40 @@ export function registerIpc(deps: IpcDeps): void {
   )
   handle('history:list', (path) => history.list(requireAbsolute(path)))
   handle('history:read', (path, id) => history.read(requireAbsolute(path), String(id)))
-  handle('fs:search', (root, query, exclude) =>
-    searchFolder(requireAbsolute(root), typeof query === 'string' ? query : '', stringList(exclude))
-  )
+  const queryWindows = new WeakMap<EditorWindow, WorkspaceQueries>()
+  const queries = (context: EditorWindow) => {
+    let state = queryWindows.get(context)
+    if (!state) {
+      const created = new WorkspaceQueries()
+      context.window.once('closed', () => created.switchTo(null))
+      queryWindows.set(context, created)
+      state = created
+    }
+    return state
+  }
+  handleWindow('fs:search', (context, root, query, exclude, requestId) =>
+    queries(context).find(requireAbsolute(root), typeof query === 'string' ? query : '', stringList(exclude), requestId))
+  handleWindow('fs:cancel-search', (context, requestId) => queries(context).cancelSearch(requestId))
   handle('fs:create-file', (dir, name) => createFile(requireAbsolute(dir), name))
   handle('fs:create-folder', (dir, name) => createFolder(requireAbsolute(dir), name))
-  handle('fs:rename', async (path, newName) => {
+  const followMove = async (context: EditorWindow, source: string, target: string): Promise<void> => {
+    // Keep the successful disk operation successful even when its cache cannot be migrated.
+    // Warn just the originating editor rather than claiming the file move itself failed.
+    const versionHistory = async () => {
+      try {
+        const directory = (await statEntry(target)).kind === 'dir'
+        await history.retarget(source, target, directory)
+      } catch (error) {
+        console.error('Could not move document history:', error)
+        if (!context.window.isDestroyed()) context.window.webContents.send('history:move-warning', undefined)
+      }
+    }
+    await Promise.all([versionHistory(), retargetReadingStatus(source, target)])
+  }
+  handleWindow('fs:rename', async (context, path, newName) => {
     const source = requireAbsolute(path)
     const target = await renameEntry(source, newName)
-    await retargetReadingStatus(source, target)
+    await followMove(context, source, target)
     return target
   })
   handle('fs:trash', async (path) => {
@@ -262,12 +299,12 @@ export function registerIpc(deps: IpcDeps): void {
     if (!(data instanceof Uint8Array)) throw new FsError('EINVAL', 'No image data.')
     return saveImage(requireAbsolute(dir), String(name), data)
   })
-  handle('fs:move', async (path, dir, options) => {
+  handleWindow('fs:move', async (context, path, dir, options) => {
     const opts = (options ?? {}) as { copy?: unknown; keepBoth?: unknown }
     const source = requireAbsolute(path)
     const copy = opts.copy === true
     const target = await moveEntry(source, requireAbsolute(dir), { copy, keepBoth: opts.keepBoth === true })
-    if (!copy) await retargetReadingStatus(source, target)
+    if (!copy) await followMove(context, source, target)
     return target
   })
   handle('fs:import', (paths, dir) => importFiles(stringList(paths).map(requireAbsolute), requireAbsolute(dir)))
@@ -277,19 +314,8 @@ export function registerIpc(deps: IpcDeps): void {
     const result = await dialog.showOpenDialog(window, options)
     return result.canceled ? null : (result.filePaths[0] ?? null)
   })
-  handleWindow('dialog:open-files', async ({ window }, defaultDir) => {
-    const options: Electron.OpenDialogOptions = {
-      properties: ['openFile', 'multiSelections'],
-      defaultPath: typeof defaultDir === 'string' ? defaultDir : undefined,
-      filters: [
-        { name: '文档', extensions: ['md', 'markdown', 'mdx', 'txt', 'pdf', 'html', 'htm'] },
-        { name: 'Markdown', extensions: ['md', 'markdown', 'mdx', 'txt'] },
-        { name: 'PDF', extensions: ['pdf'] },
-        { name: 'HTML', extensions: ['html', 'htm'] },
-        { name: 'All Files', extensions: ['*'] }
-      ]
-    }
-    const result = await dialog.showOpenDialog(window, options)
+  handleWindow('dialog:open-files', async ({ window }, defaultDir, kind) => {
+    const result = await dialog.showOpenDialog(window, openFileOptions(defaultDir, kind))
     return result.canceled ? [] : result.filePaths
   })
   handleWindow('dialog:open-images', async ({ window }, defaultDir) => {
@@ -372,11 +398,14 @@ export function registerIpc(deps: IpcDeps): void {
       : join(app.getAppPath(), 'resources', 'plantuml', 'plantuml.jar')
   )
   handle('image:read', (path) => readImage(requireAbsolute(path)))
+  handleWindow('image:download', ({ window }, url) => {
+    if (!/^https?:\/\//i.test(url)) throw new FsError('EINVAL', 'Invalid image URL.')
+    window.webContents.downloadURL(url)
+  })
   handle('diagram:png', (svg, width, height) => svgToPng(String(svg), Number(width), Number(height)))
   handle('pdf:read', (path) => readPdfFile(requireAbsolute(path)))
-  const graphs = new GraphBuilder()
-  handle('graph:build', (root) => graphs.build(requireAbsolute(root)))
-  handle('graph:backlinks', (root, path) => graphs.backlinks(requireAbsolute(root), requireAbsolute(path)))
+  handleWindow('graph:build', (context, root) => queries(context).build(requireAbsolute(root)))
+  handleWindow('graph:backlinks', (context, root, path) => queries(context).backlinks(requireAbsolute(root), requireAbsolute(path)))
   handle('html:open', (path) => htmlViewer.open(requireAbsolute(path)))
   handle('diagram:plantuml', (source, dark) => plantuml.render(String(source), dark === true))
 
@@ -390,15 +419,26 @@ export function registerIpc(deps: IpcDeps): void {
   handle('settings:path', () => store.settingsPath)
   handleWindow('session:load', ({ primary }) => primary ? store.loadSession() : { ...defaultSession(), sidebarVisible: false })
 
-  handleWindow('watch:workspace', ({ watcher }, root) => watcher.setWorkspace(root === null ? null : requireAbsolute(root)))
+  handleWindow('watch:workspace', (context, root) => {
+    const absolute = root === null ? null : requireAbsolute(root)
+    queries(context).switchTo(absolute)
+    return context.watcher.setWorkspace(absolute)
+  })
   handleWindow('watch:files', ({ watcher }, paths) => watcher.setFiles(stringList(paths).map(requireAbsolute)))
 
   on('session:save', (update, event) => {
     if (windows.get(event.sender.id)?.primary) store.saveSession(update)
   })
+  on('window:caption', (action, event) => {
+    const window = windows.get(event.sender.id)?.window
+    if (!window || process.platform !== 'win32') return
+    if (action === 'minimize') window.minimize()
+    else if (action === 'maximize') window.isMaximized() ? window.unmaximize() : window.maximize()
+    else if (action === 'close') window.close()
+  })
   on('window:title-bar', (colors, event) => {
     const window = BrowserWindow.fromWebContents(event.sender)
-    if (!window || process.platform === 'darwin') return
+    if (!window || process.platform === 'darwin' || process.platform === 'win32') return
     if (!colors || !COLOR.test(colors.color) || !COLOR.test(colors.symbolColor)) return
     try {
       window.setTitleBarOverlay({ color: colors.color, symbolColor: colors.symbolColor })

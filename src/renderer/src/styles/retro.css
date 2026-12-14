@@ -7,14 +7,15 @@
  */
 :root[data-look='retro'] {
   --retro-radius: 10px;
-  /* Retroma's 3px bevel at 135 degrees: shade lower right, light upper left. */
-  --retro-raised: inset -2px -2px 0 var(--retro-shade), inset 2px 2px 0 var(--retro-shine);
-  --retro-pressed: inset 2px 2px 0 var(--retro-shade), inset -2px -2px 0 var(--retro-shine);
+  /* Fine bevels retain the raised silhouette without doubling every edge. */
+  --retro-raised: inset -1px -1px 0 var(--retro-shade), inset 1px 1px 0 var(--retro-shine);
+  --retro-pressed: inset 1px 1px 0 var(--retro-shade), inset -1px -1px 0 var(--retro-shine);
 }
 
 /* Frame and panels. */
 :root[data-look='retro'] .app,
 :root[data-look='retro'] .ribbon,
+:root[data-look='retro'] .window-buttons,
 :root[data-look='retro'] .toolbar {
   background: var(--retro-frame);
   border: none;
@@ -180,7 +181,7 @@
 :root[data-look='retro'] .toolbar .tab.selected {
   border-color: var(--retro-outline);
   background: var(--bg-primary);
-  box-shadow: inset 2px 2px 0 var(--retro-shine);
+  box-shadow: inset 1px 1px 0 var(--retro-shine);
 }
 
 /* Sidebar: the selected page tab stays pressed in. */

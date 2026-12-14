@@ -3,6 +3,7 @@
  * the common inline and block formats (as in Typora, Notion or Obsidian).
  * Buttons run the app's format commands, so shortcuts and the bar agree.
  */
+import { selectionTooltipCoords } from './selection-tooltip'
 import { type EditorState, type Extension, StateField } from '@codemirror/state'
 import { EditorView, showTooltip, type Tooltip } from '@codemirror/view'
 import { ICONS, type IconName } from '../components/Icon.svelte'
@@ -50,7 +51,7 @@ function barTooltip(state: EditorState, run: (id: string) => void): Tooltip | nu
     end: main.to,
     above: true,
     arrow: false,
-    create: () => {
+    create: (view) => {
       const dom = document.createElement('div')
       dom.className = 'cm-format-bar'
       dom.setAttribute('role', 'toolbar')
@@ -72,15 +73,18 @@ function barTooltip(state: EditorState, run: (id: string) => void): Tooltip | nu
         if (item.className) button.classList.add(`cm-format-${item.className}`)
         // mousedown, so the selection stays where it is.
         button.addEventListener('mousedown', (event) => {
+          if (event.button !== 0) return
           event.preventDefault()
           run(item.id)
         })
+        // Keyboard and assistive technologies synthesize click without mousedown.
+        button.addEventListener('click', (event) => { if (event.detail === 0) run(item.id) })
         dom.append(button)
       }
       // The same highlight / underline controls as reading mode's bar.
       dom.append(Object.assign(document.createElement('span'), { className: 'cm-format-sep' }))
       appendMarkControls(dom, state, run)
-      return { dom, offset: { x: 0, y: 6 } }
+      return { dom, offset: { x: 0, y: 6 }, getCoords: (pos) => selectionTooltipCoords(view, state.doc, pos) }
     }
   }
 }
@@ -97,8 +101,8 @@ const theme = EditorView.baseTheme({
     gap: '1px',
     padding: '3px',
     borderRadius: '9px',
-    backgroundColor: 'var(--bg-popover)',
-    backdropFilter: 'blur(30px) saturate(1.8)',
+    backgroundColor: 'var(--bg-elevated)',
+    border: '1px solid var(--border-control)',
     boxShadow: 'var(--shadow-popover)',
     fontFamily: 'var(--font-ui)',
     userSelect: 'none'
@@ -114,6 +118,7 @@ const theme = EditorView.baseTheme({
     background: 'transparent',
     cursor: 'default'
   },
+  '.cm-format-bar button:focus-visible': { outline: '2px solid var(--focus-ring)', outlineOffset: '-2px' },
   '.cm-format-bar button:hover': { backgroundColor: 'var(--bg-hover)' },
   '.cm-format-bar button svg': { display: 'block', margin: '0 auto' },
   '.cm-format-bar .cm-format-b': { fontWeight: '800' },

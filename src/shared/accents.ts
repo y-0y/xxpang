@@ -1,7 +1,7 @@
 /**
  * Accent colors for Settings › 外观 › 强调色. '' follows the theme. Each has a
- * deeper tone for light themes and a paler one for dark themes, so links and
- * buttons stay readable on either.
+ * restrained ink for light themes and a chalkier version for dark themes.
+ * IDs are persisted in settings; display names and pigment recipes can evolve.
  */
 export interface AccentPreset {
   id: string
@@ -11,12 +11,12 @@ export interface AccentPreset {
 }
 
 export const ACCENTS: readonly AccentPreset[] = [
-  { id: 'sage', label: '鼠尾草', light: '#4f735c', dark: '#8cc79c' },
-  { id: 'mist', label: '雾蓝', light: '#3e6a8c', dark: '#8cbae9' },
-  { id: 'lavender', label: '薰衣草', light: '#6a5a9e', dark: '#c1a8f0' },
-  { id: 'rose', label: '藕粉', light: '#8e5266', dark: '#e9a5ba' },
-  { id: 'amber', label: '琥珀', light: '#7d5a22', dark: '#e3ba73' },
-  { id: 'graphite', label: '石墨', light: '#4a4a4a', dark: '#bdbdbd' }
+  { id: 'sage', label: '鼠尾草', light: '#48654a', dark: '#9bbb9d' },
+  { id: 'mist', label: '雾蓝', light: '#3a5c75', dark: '#8cb0cc' },
+  { id: 'lavender', label: '岩紫', light: '#716183', dark: '#c6b5db' },
+  { id: 'rose', label: '陶粉', light: '#784b4c', dark: '#d19d9e' },
+  { id: 'amber', label: '麦褐', light: '#7d643d', dark: '#d5b98f' },
+  { id: 'graphite', label: '石墨', light: '#404345', dark: '#cbd0d2' }
 ]
 
 export function findAccent(id: string): AccentPreset | undefined {

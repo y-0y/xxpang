@@ -4,13 +4,15 @@
   import type { DirEntry } from '../../../shared/ipc'
   import { FILE_SORTS, type FileSort } from '../../../shared/file-sort'
   import { READING_STATUSES } from '../../../shared/reading-status'
-  import { basename, dirname, extname, isMarkdownPath, markdownLink, samePath } from '../lib/paths'
+  import { basename, dirname, extname, markdownLink, samePath } from '../lib/paths'
   import { tooltip } from '../lib/tooltip'
   import { sidebarFor } from '../lib/sidebar-follow'
   import { call } from '../lib/api'
   import { fileInfoText } from '../lib/file-info'
+  import { fileMark, FILE_MARKS } from '../lib/tree-glyph'
+  import TreeGlyph from './TreeGlyph.svelte'
   import { folderBranches } from '../lib/folder-branches'
-  import { folderIconColor, folderIconDesign, type FolderGlyph } from '../../../shared/folder-icons'
+  import { folderIconColor, folderIconDesign } from '../../../shared/folder-icons'
   import {
     canMoveInto,
     createEntry,
@@ -38,6 +40,20 @@
   let tree: HTMLDivElement | undefined = $state()
   let treeFocused = $state(false)
   let starsOpen = $state(true)
+
+  function navigateViewTabs(event: KeyboardEvent) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    const button = event.currentTarget as HTMLButtonElement
+    const next = event.key === 'Home' ? 'files' : event.key === 'End' ? 'search'
+      : event.key === 'ArrowRight' || event.key === 'ArrowLeft'
+        ? button.dataset.view === 'files' ? 'search' : 'files' : null
+    if (!next) return
+    event.preventDefault()
+    event.stopPropagation()
+    // Manual activation: arrows explore; Enter/Space opens the focused view.
+    // Opening Search still places the caret in its field, as it does by mouse.
+    button.closest('[role=tablist]')?.querySelector<HTMLButtonElement>(`[data-view="${next}"]`)?.focus()
+  }
 
   function showMenu(event: MouseEvent, items: ReturnType<typeof starMenu>) {
     event.preventDefault()
@@ -73,6 +89,7 @@
   )
   // Every folder that comes into view gets its own random icon (kept afterwards).
   $effect(() => workspace.assignFolderIcons(workspace.rows))
+  const currentIndex = $derived(activePath ? workspace.rows.findIndex((row) => samePath(row.entry.path, activePath)) : -1)
   const selectedIndex = $derived(workspace.rows.findIndex((row) => samePath(row.entry.path, workspace.selected)))
 
   // The selection follows the document in front, as in Finder-style source
@@ -220,6 +237,12 @@
   function onTreeKey(event: KeyboardEvent) {
     const rows = workspace.rows
     const row = rows[selectedIndex]
+    if (row && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
+      event.preventDefault()
+      const box = tree?.querySelector(`[data-index="${selectedIndex}"]`)?.getBoundingClientRect()
+      if (box) ui.showMenu(box.left + 24, box.bottom, entryMenu(row.entry))
+      return
+    }
     switch (event.key) {
       case 'ArrowDown':
         select(selectedIndex + 1)
@@ -295,21 +318,27 @@
       class="mini view-tab"
       role="tab"
       aria-label="文件"
+      data-view="files"
+      tabindex={app.sidebarTab === 'files' ? 0 : -1}
+      onkeydown={navigateViewTabs}
       aria-selected={app.sidebarTab === 'files'}
       use:tooltip={{ text: '文件' }}
       onclick={() => (app.sidebarTab = 'files')}
     >
-      <Icon name="folder" size={16} />
+      <Icon name="folder" size={15} /><span>文件</span>
     </button>
     <button
       class="mini view-tab"
       role="tab"
       aria-label="搜索"
+      data-view="search"
+      tabindex={app.sidebarTab === 'search' ? 0 : -1}
+      onkeydown={navigateViewTabs}
       aria-selected={app.sidebarTab === 'search'}
       use:tooltip={{ text: '搜索' }}
       onclick={searchInFiles}
     >
-      <Icon name="search" size={16} />
+      <Icon name="search" size={15} /><span>搜索</span>
     </button>
   </div>
   {/snippet}
@@ -325,28 +354,33 @@
   {:else}
   {#if workspace.root}
     {@const root = workspace.root}
-    <div class="tree-tools" role="toolbar" aria-label="文件操作">
-      <button class="mini" aria-label="新建文件" use:tooltip={{ text: '新建文件' }} onclick={() => createEntry(root, 'file')}>
-        <Icon name="file-plus" size={15} />
-      </button>
-      <button class="mini" aria-label="新建文件夹" use:tooltip={{ text: '新建文件夹' }} onclick={() => createEntry(root, 'folder')}>
-        <Icon name="folder-plus" size={15} />
-      </button>
-      <button class="mini" aria-label="排序" use:tooltip={{ text: '排序' }} onclick={showSortMenu}>
-        <Icon name="sort" size={15} />
-      </button>
-      <button class="mini" aria-label="刷新" use:tooltip={{ text: '刷新' }} onclick={() => workspace.refresh()}>
-        <Icon name="refresh" size={15} />
-      </button>
-      <button class="mini" aria-label="全部折叠" use:tooltip={{ text: '全部折叠' }} onclick={() => workspace.expanded.clear()}>
-        <Icon name="collapse" size={15} />
-      </button>
+    <div class="tree-tools" role="group" aria-label="文件操作">
+      <div class="tool-cluster">
+        <button class="mini" aria-label="新建文件" use:tooltip={{ text: '新建文件' }} onclick={() => createEntry(root, 'file')}>
+          <Icon name="file-plus" size={15} />
+        </button>
+        <button class="mini" aria-label="新建文件夹" use:tooltip={{ text: '新建文件夹' }} onclick={() => createEntry(root, 'folder')}>
+          <Icon name="folder-plus" size={15} />
+        </button>
+      </div>
+      <span class="tool-rule" aria-hidden="true"></span>
+      <div class="tool-cluster">
+        <button class="mini" aria-label="排序" use:tooltip={{ text: '排序' }} onclick={showSortMenu}>
+          <Icon name="sort" size={15} />
+        </button>
+        <button class="mini" aria-label="刷新" use:tooltip={{ text: '刷新' }} onclick={() => workspace.refresh()}>
+          <Icon name="refresh" size={15} />
+        </button>
+        <button class="mini" aria-label="全部折叠" use:tooltip={{ text: '全部折叠' }} onclick={() => workspace.expanded.clear()}>
+          <Icon name="collapse" size={15} />
+        </button>
+      </div>
     </div>
   {/if}
 
   <div class="scroll" bind:this={scroller}>
       {#if workspace.starred.length > 0}
-        <button class="group" onclick={() => (starsOpen = !starsOpen)}>
+        <button class="group" aria-expanded={starsOpen} onclick={() => (starsOpen = !starsOpen)}>
           <span class="chevron" class:open={starsOpen}><Icon name="chevron" size={13} /></span>
           <span class="kind star"><Icon name="star" size={15} /></span>
           <span class="group-name">星标文件</span>
@@ -357,11 +391,12 @@
             <button
               class="row star-row"
               class:active={samePath(path, activePath)}
+              aria-current={samePath(path, activePath) ? 'page' : undefined}
               title={path}
               onclick={() => tabs.openPath(path)}
               oncontextmenu={(event) => showMenu(event, starMenu(path))}
             >
-              <span class="kind md"><Icon name={isMarkdownPath(path) ? 'markdown' : 'file'} size={15} /></span>
+              <span class="kind"><TreeGlyph mark={fileMark(path)} /></span>
               <span class="name">{basename(path)}</span>
               {@render readingBadge(path)}
             </button>
@@ -386,6 +421,8 @@
             {#each workspace.rows as row, index (row.entry.path)}
               {@const isDir = row.entry.kind === 'dir'}
               {@const open = isDir && workspace.expanded.has(row.entry.path)}
+              {@const mark = isDir ? 'folder' : fileMark(row.entry.path)}
+              {@const typeLabel = mark === 'folder' ? '文件夹' : FILE_MARKS[mark][0]}
               {@const count = isDir ? workspace.countFor(row.entry.path) : 0}
               {@const branch = branches[index]}
               {@const design = isDir && app.settings.folderIcons ? folderIconDesign(workspace.folderIcon(row.entry.path)) : undefined}
@@ -398,6 +435,8 @@
                 class:branch-open={branch?.open}
                 class:branch-current={branch?.current}
                 class:selected={index === selectedIndex}
+                class:active={!isDir && index === currentIndex}
+                aria-current={!isDir && index === currentIndex ? 'page' : undefined}
                 class:drop-target={isDir && samePath(ui.dropDir, row.entry.path)}
                 data-drop-dir={isDir ? row.entry.path : dirname(row.entry.path)}
                 data-kind={row.entry.kind}
@@ -412,7 +451,7 @@
                 aria-expanded={isDir ? open : undefined}
                 data-index={index}
                 style:--tree-indent="{row.depth * 16}px"
-                use:tooltip={{ text: '', side: 'right', arrow: true, load: () => call('fs:stat', row.entry.path).then(fileInfoText) }}
+                use:tooltip={{ text: typeLabel, side: 'right', arrow: true, load: () => call('fs:stat', row.entry.path).then((info) => typeLabel + '\n' + fileInfoText(info)) }}
                 onclick={() => activate(row)}
                 onkeydown={(event) => {
                   if (event.key === 'Enter') {
@@ -424,14 +463,8 @@
               >
                 <span class="chevron" class:open class:hidden={!isDir}><Icon name="chevron" size={13} /></span>
                 <span class="row-label">
-                  <span
-                    class="kind"
-                    class:folder={isDir}
-                    class:md={!isDir && isMarkdownPath(row.entry.path)}
-                    data-icon={design?.id}
-                    style:--folder-icon={design ? folderIconColor(design, app.theme.dark) : null}
-                  >
-                    <Icon name={design ? (design.id as FolderGlyph) : isDir ? 'folder' : isMarkdownPath(row.entry.path) ? 'markdown' : /[.]pdf$/i.test(row.entry.path) ? 'pdf' : /[.]html?$/i.test(row.entry.path) ? 'html' : /[.](csv|tsv)$/i.test(row.entry.path) ? 'table' : /[.]json$/i.test(row.entry.path) ? 'code-block' : 'file'} size={16} />
+                  <span class="kind" class:folder={isDir} data-icon={design?.id}>
+                    <TreeGlyph {mark} {open} emblem={design?.id} pigment={design ? folderIconColor(design, app.theme.dark) : undefined} />
                   </span>
                   <span class="name">{#if suffix}{row.entry.name.slice(0, -suffix)}<span class="file-ext">{row.entry.name.slice(-suffix)}</span>{:else}{row.entry.name}{/if}</span>
                 </span>
@@ -449,8 +482,9 @@
 
       {#if !workspace.root}
         <div class="empty">
-          <Icon name="folder" size={30} />
-          <p>打开一个文件夹，<br />在这里浏览你的笔记。</p>
+          <span class="empty-mark"><TreeGlyph mark="folder" /></span>
+          <strong>没有打开的文件夹</strong>
+          <p>打开文件夹，在这里浏览和管理笔记。</p>
           <button class="btn" class:primary={Boolean(tabs.active)} onclick={openFolderDialog}>打开文件夹…</button>
         </div>
       {/if}
@@ -467,8 +501,12 @@
         ui.showMenu(rect.left + 6, rect.top - 6, workspaceMenu())
       }}
     >
-      <Icon name="chevrons-updown" size={14} />
-      <span class="switcher-name">{workspace.root ? workspace.name : '选择文件夹'}</span>
+      <span class="switcher-mark"><TreeGlyph mark="folder" /></span>
+      <span class="switcher-text">
+        <span class="switcher-caption">工作区</span>
+        <span class="switcher-name">{workspace.root ? workspace.name : '选择文件夹'}</span>
+      </span>
+      <Icon name="chevrons-updown" size={13} />
     </button>
   </div>
 
@@ -507,7 +545,12 @@
   /* Page tabs (files / search), as in Obsidian's sidebar header. */
   .view-tabs {
     display: flex;
-    gap: 6px;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    box-shadow: inset 0 0 0 1px var(--separator);
+    background: var(--paper-well);
+    border-radius: 8px;
     -webkit-app-region: no-drag;
   }
 
@@ -515,14 +558,22 @@
     margin: 0 10px 6px;
   }
 
-  .view-tab {
-    width: 30px;
+  .mini.view-tab {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    width: auto;
     height: 26px;
+    padding-inline: 8px;
+    font-size: 12px;
   }
 
   .view-tab[aria-selected='true'] {
     color: var(--text-primary);
-    background: var(--bg-active);
+    background: var(--bg-primary);
+    box-shadow: inset 0 0 0 1px var(--separator);
+    font-weight: 600;
   }
 
   .scroll {
@@ -591,10 +642,21 @@
   .tree-tools {
     display: flex;
     flex: none;
-    justify-content: center;
-    gap: 6px;
-    margin: 0 10px 6px;
-    padding: 4px;
+    justify-content: space-between;
+    align-items: center;
+    gap: 2px;
+    margin: 2px 10px 7px;
+    padding: 2px 0 7px;
+    border-bottom: 1px solid var(--separator);
+  }
+
+  .tool-cluster { display: flex; gap: 2px; }
+
+  .tool-rule {
+    flex: none;
+    height: 14px;
+    width: 1px;
+    background: var(--separator);
   }
 
   .tree-tools .mini {
@@ -621,7 +683,7 @@
   }
 
   .row.active,
-
+  .row:hover,
   .star-row:hover {
     background: var(--bg-hover);
   }
@@ -653,6 +715,7 @@
     display: flex;
     align-items: center;
     gap: 5px;
+    position: relative;
     height: 26px;
     padding-right: 8px;
     border-radius: 6px;
@@ -661,7 +724,7 @@
   }
 
   .tree .row {
-    padding-left: calc(14px + var(--tree-indent));
+    padding-left: calc(12px + var(--tree-indent));
   }
 
   .row-label {
@@ -672,13 +735,31 @@
     background: var(--bg-selected-muted);
   }
 
-  /* Focused source lists use the accent, like macOS. */
+  /* A narrow ink mark identifies the open file even when focus is elsewhere. */
+  .row.active::before {
+    content: '';
+    position: absolute;
+    inset: 5px auto 5px 2px;
+    width: 2px;
+    border-radius: 2px;
+    background: var(--text-accent);
+    pointer-events: none;
+  }
+  .row.active .name { font-weight: 600; }
+  .file-ext { font-weight: 400; }
+  .row:not(.selected) .file-ext { color: var(--text-secondary); }
+  .tree.focused .row.active.selected::before { background: currentColor; }
+  @media (forced-colors: active) {
+    .row.active::before { background: Highlight; forced-color-adjust: none; }
+    .tree.focused .row.active.selected::before { background: HighlightText; }
+  }
+
+  /* Focused keyboard selection retains the theme's contrast-protected colors. */
   .tree.focused .row.selected {
     color: var(--sidebar-active-text);
     background: var(--sidebar-active);
   }
 
-  .tree.focused .row.selected .kind,
   .tree.focused .row.selected .chevron {
     color: var(--sidebar-active-text);
   }
@@ -701,16 +782,10 @@
 
   .kind {
     display: grid;
+    flex: none;
     place-items: center;
+    width: 22px;
     color: var(--text-secondary);
-  }
-
-  .kind.md {
-    color: var(--text-accent);
-  }
-
-  .kind.folder {
-    color: var(--folder-icon, var(--text-accent));
   }
 
   .name {
@@ -737,6 +812,13 @@
     color: var(--text-tertiary);
   }
 
+  .empty-mark {
+    width: 42px; height: 42px; display: grid; place-items: center;
+    border: 1px solid var(--paper-control-edge); border-radius: 12px; background: var(--paper-control);
+  }
+
+  .empty strong { color: var(--text-primary); font-weight: 600; }
+
   .empty p {
     margin: 0 0 4px;
     line-height: 1.5;
@@ -758,10 +840,10 @@
     gap: 8px;
     flex: 1;
     min-width: 0;
-    height: 30px;
-    padding: 0 10px;
+    min-height: 40px;
+    padding: 3px 8px;
     border: none;
-    border-radius: 0;
+    border-radius: var(--radius-md);
     font-size: 12px;
     font-weight: 600;
     letter-spacing: 0.02em;
@@ -776,7 +858,16 @@
     border-radius: 6px;
   }
 
+  .sidebar button:not(.resizer):focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+  }
+
+  .switcher-mark { flex: none; display: grid; place-items: center; }
+  .switcher-text { display: grid; gap: 1px; min-width: 0; flex: 1; }
+  .switcher-caption { color: var(--text-secondary); font-size: 10px; font-weight: 500; }
   .switcher-name {
+    color: var(--text-primary);
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;

@@ -710,14 +710,14 @@ const previewTheme = EditorView.baseTheme({
     lineHeight: '1.3',
     '--lp-text': 'var(--heading)'
   },
-  // H1: an accent bar that fades out to the right.
+  // H1: a short, solid printed rule with no box or sheen.
   '.cm-lp-h1': {
     fontSize: '1.8em',
     letterSpacing: '-0.01em',
     paddingTop: '0.35em !important',
     paddingBottom: '0.42em !important',
-    backgroundImage: 'linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 0%, transparent))',
-    backgroundSize: '84px 3px',
+    backgroundImage: 'linear-gradient(color-mix(in srgb, var(--accent) 70%, var(--heading)), color-mix(in srgb, var(--accent) 70%, var(--heading)))',
+    backgroundSize: '38px 2px',
     backgroundPosition: '6px calc(100% - 0.12em)',
     backgroundRepeat: 'no-repeat',
     marginBottom: '0.2em'
@@ -729,10 +729,10 @@ const previewTheme = EditorView.baseTheme({
     position: 'absolute',
     left: '-12px',
     top: 'calc(0.3em + 0.2em)',
-    width: '4px',
+    width: '2px',
     height: '0.9em',
-    borderRadius: '2px',
-    background: 'linear-gradient(var(--accent), color-mix(in srgb, var(--accent) 45%, transparent))'
+    borderRadius: '1px',
+    backgroundColor: 'var(--accent)'
   },
   // H3: an accent dot in the margin.
   '.cm-lp-h3': { fontSize: '1.22em', paddingTop: '0.25em !important' },
@@ -932,13 +932,12 @@ const previewTheme = EditorView.baseTheme({
     fontFamily: 'var(--font-ui)',
     fontSize: '1em',
     lineHeight: '1.6',
-    color: 'var(--text-tertiary)',
+    color: 'var(--text-secondary)',
     background: 'transparent',
     cursor: 'pointer',
-    opacity: '0',
-    transition: 'opacity 120ms ease, color 120ms ease, background-color 120ms ease'
+    transition: 'color 120ms ease, background-color 120ms ease'
   },
-  '.cm-content:hover .cm-lp-code-copy, .cm-lp-code-copy.done': { opacity: '1' },
+  '.cm-lp-code-copy:focus-visible': { outline: '2px solid var(--focus-ring)', outlineOffset: '0' },
   '.cm-lp-code-copy:hover': { color: 'var(--text-primary)', backgroundColor: 'var(--bg-hover)' },
   '.cm-lp-code-copy.done': { color: 'var(--success, var(--accent))' },
   '.cm-lp-inline-code': {

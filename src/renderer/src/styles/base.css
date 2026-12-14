@@ -1,7 +1,7 @@
 /*
- * Base layer, in the spirit of macOS: system type at 13px, hairline
- * separators, 6px control radii, translucent popovers. Colors come only from
- * theme tokens (theme/tokens.ts).
+ * Paper and ink foundations. The page is the brightest plane; recessed fields,
+ * raised actions and floating controls each have a distinct, quiet edge.
+ * Color recipes derive from the selected theme (theme/tokens.ts).
  */
 :root {
   --font-ui: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI',
@@ -24,6 +24,11 @@
   --ease: cubic-bezier(0.25, 0.1, 0.25, 1);
   --duration-fast: 120ms;
   --duration-medium: 200ms;
+
+  --paper-control-edge: color-mix(in srgb, var(--text-primary) 18%, var(--separator));
+  --paper-control: color-mix(in srgb, var(--bg-elevated) 82%, var(--bg-primary));
+  --paper-well: color-mix(in srgb, var(--bg-sidebar) 78%, var(--bg-active));
+  --paper-inset: 0 1px 0 color-mix(in srgb, var(--text-primary) 5%, transparent) inset;
 
   /* Fallback palette until the theme is applied. */
   --bg-primary: #ffffff;
@@ -82,7 +87,7 @@ kbd {
 }
 
 :focus-visible {
-  outline: 3px solid var(--focus-ring);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 0;
 }
 
@@ -115,7 +120,7 @@ kbd {
   background: transparent;
 }
 
-/* macOS push buttons. */
+/* Shared action buttons; dense toolbars keep their compact controls. */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -127,13 +132,15 @@ kbd {
   border: none;
   border-radius: var(--radius-sm);
   font-size: 13px;
+  font-weight: 550;
   color: var(--text-primary);
-  background: var(--bg-elevated);
-  box-shadow:
-    0 0 0 0.5px var(--border-control),
-    var(--shadow-control);
+  background: var(--paper-control);
+  box-shadow: inset 0 0 0 1px var(--paper-control-edge), var(--shadow-control);
+  transition: background-color var(--duration-fast) var(--ease);
   cursor: default;
 }
+
+.btn:hover:not(:disabled) { background: var(--bg-hover); }
 
 .btn:active:not(:disabled) {
   background: var(--bg-active);
@@ -149,8 +156,28 @@ kbd {
   box-shadow: var(--shadow-control);
 }
 
+.btn.primary:hover:not(:disabled) { background: var(--accent-hover); }
+
 .btn.primary:active:not(:disabled) {
   background: var(--accent-hover);
+}
+
+/* Same search affordance in the workbench side panels, including with a backdrop. */
+.paper-field {
+  border: 1px solid var(--paper-control-edge);
+  border-radius: var(--radius-md);
+  background: var(--paper-well);
+  box-shadow: var(--paper-inset);
+}
+.paper-field:focus-within {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+.paper-field > input:focus-visible { outline: none; }
+.paper-field > button { flex: none; }
+@media (forced-colors: active) {
+  .paper-field, .btn { border: 1px solid ButtonText; }
+  .paper-field:focus-within { outline-color: Highlight; }
 }
 
 .icon-btn {
@@ -185,11 +212,10 @@ kbd {
 /* Shared translucent material for popovers, menus and sheets. */
 .material {
   background: var(--bg-popover);
-  backdrop-filter: blur(30px) saturate(1.8);
+  backdrop-filter: blur(14px) saturate(1.12);
   box-shadow: var(--shadow-popover);
 }
 
-/* Theme switch cross-fade (see theme/tokens.ts). */
 /* Theme switches cross-fade as one GPU snapshot (theme/transition.ts). */
 ::view-transition-old(root),
 ::view-transition-new(root) {
@@ -272,9 +298,10 @@ kbd {
 /* Accessibility: Increase Contrast strengthens separators, controls, and focus. */
 @media (prefers-contrast: more) {
   :root {
-    --separator: var(--border-strong);
-    --border-subtle: var(--border-primary);
-    --border-control: var(--border-strong);
+    /* Theme tokens are set inline; accessibility overrides must win. */
+    --separator: var(--border-strong) !important;
+    --border-subtle: var(--border-primary) !important;
+    --border-control: var(--border-strong) !important;
   }
 
   .material {

@@ -1,0 +1,78 @@
+name: Windows check
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Clean install from the committed lock
+        run: npm ci --no-audit --no-fund
+      - name: Type-check, test and build
+        run: npm run check
+      - name: Verify saves and version history in Electron
+        run: node scripts/e2e-save-history.mjs
+      - name: Verify outline and status bar layout in Electron
+        run: node scripts/e2e-outline-layout.mjs
+      - name: Verify workspace search and backlink updates in Electron
+        run: node scripts/e2e-incremental-search.mjs
+      - name: Verify PDF excerpts and page links in Electron
+        run: node scripts/e2e-pdf-excerpt.mjs
+      - name: Verify draft recovery in Electron
+        run: node scripts/e2e-draft-recovery.mjs
+      - name: Verify redesigned workbench controls and keyboard navigation
+        run: node scripts/e2e-workbench.mjs
+      - name: Verify all themes and responsive reader in Electron
+        run: node scripts/e2e-workbench-refresh.mjs
+      - name: Verify original plugin glyphs and all switches
+        run: node scripts/e2e-plugin-glyphs.mjs
+      - name: Verify dark theme glyphs
+        env:
+          XXPANG_GLYPH_DARK: '1'
+        run: node scripts/e2e-plugin-glyphs.mjs
+      - name: Verify folder icon preview, persistence and rename
+        run: node scripts/e2e-folder-icons.mjs
+      - name: Verify HTML, web, graph and anchor plugin workflows
+        run: node scripts/e2e-plugin-workflows.mjs
+      - name: Verify original file and folder marks
+        run: node scripts/e2e-tree-glyphs.mjs
+      - name: Verify file marks in dark mode
+        env:
+          XXPANG_TREE_DARK: '1'
+        run: node scripts/e2e-tree-glyphs.mjs
+      - name: Verify viewer controls and narrow layouts
+        run: node scripts/e2e-viewer-finish.mjs
+      - name: Verify settings, command palette and export surfaces
+        run: node scripts/e2e-dialog-finish.mjs
+      - name: Verify Markdown editing, format controls and comparison
+        run: node scripts/e2e-editor-finish.mjs
+      - name: Verify current-document search and keyboard navigation
+        run: node scripts/e2e-document-find.mjs
+      - name: Verify current-document heading jumps
+        run: node scripts/e2e-heading-jump.mjs
+      - name: Verify saved Markdown reading positions across restarts
+        run: node scripts/e2e-reading-resume.mjs
+      - name: Verify notebook templates and unchanged blank-note shortcut
+        run: node scripts/e2e-note-templates.mjs
+      - name: Verify Markdown excerpt preview, insertion and undo
+        run: node scripts/e2e-markdown-excerpt.mjs
+      - name: Verify research tools together in one workspace
+        run: node scripts/e2e-research-flow.mjs
+      - name: Verify current-document tasks and plugin toggle
+        run: node scripts/e2e-document-tasks.mjs
+      - name: Verify settings organization and direct setting search
+        run: node scripts/e2e-settings-organization.mjs
+      - name: Verify compact settings at 175% in dark mode
+        env:
+          XXPANG_PREFS_DARK: '1'
+          XXPANG_PREFS_SCALE: '1.75'
+        run: node scripts/e2e-settings-organization.mjs
+      - name: Verify plugin settings, switches, and data picker routing
+        run: node scripts/e2e-plugins-page.mjs

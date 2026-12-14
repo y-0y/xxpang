@@ -7,9 +7,12 @@
   import { registerViewerZoom } from '../lib/viewer-zoom'
   import { pdfPosition, rememberPdfPosition } from '../lib/web'
   import { neutralizeDiagonalWatermarks } from '../lib/pdf-selection'
-  import { openInWebTab, pluginEnabled } from '../state/plugins'
+  import { selectedPdfExcerpt, type PdfExcerpt } from '../lib/pdf-excerpt'
+  import { chooseExcerptTarget } from '../state/pdf-excerpt'
+  import { openLink } from '../state/actions'
   import type { TabMeta } from '../state/tabs.svelte'
-  import { ui } from '../state/ui.svelte'
+  import '../styles/viewer-controls.css'
+  import TreeGlyph from './TreeGlyph.svelte'
   import Icon from './Icon.svelte'
 
   let { tab, active }: { tab: TabMeta; active: boolean } = $props()
@@ -28,6 +31,14 @@
   // pdf.js 6 frees a document through its loading task (the document has no destroy()).
   let loadingTask: { destroy(): Promise<void> } | null = null
 
+  let excerpt = $state.raw<PdfExcerpt | null>(null)
+  function trackSelection() {
+    excerpt = active && viewerEl ? selectedPdfExcerpt(viewerEl, window.getSelection()) : null
+  }
+  onMount(() => {
+    document.addEventListener('selectionchange', trackSelection)
+    return () => document.removeEventListener('selectionchange', trackSelection)
+  })
   let status = $state<'loading' | 'ready' | 'error'>('loading')
   let failure = $state('')
   let page = $state(1)
@@ -223,7 +234,7 @@
   /** A link asked for a page of this already open PDF. */
   $effect(() => {
     const wanted = tab.viewer?.type === 'pdf' ? tab.viewer.page : undefined
-    if (viewer && status === 'ready' && wanted && wanted !== page && wanted <= pages) viewer.currentPageNumber = wanted
+    if (viewer && status === 'ready' && wanted && wanted <= pages && wanted !== untrack(() => page)) viewer.currentPageNumber = wanted
   })
 
   function goTo(event: SubmitEvent) {
@@ -257,8 +268,8 @@
     if (!/^(https?:|mailto:)/i.test(href)) return
     event.preventDefault()
     event.stopPropagation()
-    if (/^https?:/i.test(href) && pluginEnabled('webview')) openInWebTab(href)
-    else call('shell:open-external', href).catch((error) => ui.toast(errorMessage(error), 'error'))
+    // PDF and Markdown links honor the same browser preference and Shift override.
+    void openLink(href, event.shiftKey)
   }
 
   function dispatchFind(type: '' | 'again', findPrevious = false) {
@@ -312,9 +323,9 @@
 
 <svelte:window onkeydowncapture={onWindowKey} />
 
-<div class="pdf" class:hidden={!active}>
+<div class="pdf viewer-instruments" class:hidden={!active}>
   <div class="bar">
-    <div class="group">
+    <div class="group instrument-bank" role="group" aria-label="翻页">
       <button class="tool" aria-label="上一页" disabled={page <= 1} use:tooltip={{ text: '上一页' }} onclick={() => viewer?.previousPage()}>
         <Icon name="chevron-left" size={15} />
       </button>
@@ -327,9 +338,14 @@
       </button>
     </div>
 
-    <div class="title" title={path}>{tab.title}</div>
+    <div class="title" title={path}><TreeGlyph mark="pdf" size={21} /><span>{tab.title}</span></div>
 
-    <div class="group">
+    <div class="group instrument-bank" role="group" aria-label="文档工具">
+      <button class="tool" aria-label="摘录到笔记" disabled={!excerpt} use:tooltip={{ text: '摘录到笔记：请先在同一页选中文字' }}
+        onmousedown={(event) => event.preventDefault()}
+        onclick={() => { if (excerpt) chooseExcerptTarget(path, excerpt) }}>
+        <Icon name="quote" size={15} />
+      </button>
       <button class="tool" class:on={findOpen} aria-label="查找" aria-pressed={findOpen} use:tooltip={{ text: '查找', keys: 'Ctrl+F' }} onclick={() => (findOpen ? closeFind() : openFind())}>
         <Icon name="search" size={15} />
       </button>
@@ -354,6 +370,7 @@
         <input
           bind:this={findInput}
           bind:value={query}
+          aria-label="在 PDF 中查找"
           placeholder="在 PDF 中查找"
           spellcheck="false"
           oninput={() => dispatchFind('')}
@@ -383,8 +400,8 @@
     {#if status === 'loading'}
       <div class="state">正在打开 PDF…</div>
     {:else if status === 'error'}
-      <div class="state error">
-        <Icon name="pdf" size={30} />
+      <div class="state error instrument-empty">
+        <TreeGlyph mark="pdf" size={38} />
         <strong>无法打开这个 PDF</strong>
         <span>{failure}</span>
       </div>
@@ -394,6 +411,7 @@
 
 <style>
   .pdf {
+    container: pdfview / inline-size;
     position: absolute;
     inset: 0;
     z-index: 2;
@@ -415,7 +433,7 @@
     justify-content: space-between;
     gap: 12px;
     flex: none;
-    height: 38px;
+    height: 42px;
     padding: 0 8px;
     border-bottom: 1px solid var(--separator);
     background: var(--bg-toolbar);
@@ -429,6 +447,10 @@
   }
 
   .title {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
     flex: 1;
     min-width: 0;
     overflow: hidden;
@@ -437,6 +459,15 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     color: var(--text-secondary);
+  }
+
+  .title span { overflow: hidden; text-overflow: ellipsis; }
+
+  /* React to the actual pane, not the window. Keep every command reachable
+     when the file tree and outline share a small window. */
+  @container pdfview (max-width: 480px) {
+    .bar { flex-wrap: wrap; height: auto; min-height: 42px; justify-content: flex-start; gap: 4px; padding-block: 3px; }
+    .title { display: none; }
   }
 
   .tool {
@@ -522,13 +553,13 @@
 
   .find {
     position: absolute;
-    top: 44px;
+    top: calc(100% + 4px);
     right: 14px;
     z-index: 5;
     display: flex;
     align-items: center;
     gap: 4px;
-    width: 320px;
+    width: min(320px, calc(100% - 28px));
     height: 34px;
     padding: 0 6px 0 10px;
     border-radius: 9px;
@@ -579,9 +610,7 @@
     margin: 0 auto 14px;
     border-radius: 2px;
     user-select: none;
-    box-shadow:
-      0 0 0 0.5px rgba(0, 0, 0, 0.12),
-      0 2px 10px rgba(0, 0, 0, 0.12);
+    box-shadow: 0 0 0 1px var(--border-subtle), var(--shadow-control);
   }
 
   /* Keep native text selection crisp and stop diagonal watermarks from hijacking drags. */

@@ -23,6 +23,8 @@
   import { tabs } from '../state/tabs.svelte'
   import { ui } from '../state/ui.svelte'
   import { workspace } from '../state/workspace.svelte'
+  import '../styles/viewer-controls.css'
+  import PluginGlyph from './PluginGlyph.svelte'
   import Icon from './Icon.svelte'
 
   /*
@@ -261,6 +263,7 @@
   $effect(() => {
     void workspace.root
     void workspace.files
+    void workspace.linkRevision
     if (active) untrack(() => void load())
   })
 
@@ -845,7 +848,7 @@
   const LEGEND_MAX = 7
 </script>
 
-<div class="graph" class:hidden={!active} bind:this={host}>
+<div class="graph viewer-instruments" class:hidden={!active} bind:this={host}>
   <canvas
     bind:this={canvas}
     class="canvas"
@@ -864,20 +867,20 @@
   ></canvas>
 
   {#if !workspace.root}
-    <div class="empty" transition:fade={{ duration: motion(120) }}>
-      <Icon name="graph" size={40} />
+    <div class="empty instrument-empty" transition:fade={{ duration: motion(120) }}>
+      <PluginGlyph id="graph" size={40} />
       <h2>关系图谱</h2>
       <p>打开一个文件夹后，这里会显示其中笔记之间的链接。</p>
       <button class="btn primary" onclick={openFolderDialog}>打开文件夹…</button>
     </div>
   {:else}
-    <label class="search material">
+    <label class="search instrument-bank">
       <Icon name="search" size={14} />
-      <input bind:value={query} placeholder="搜索笔记，Enter 打开" spellcheck="false" onkeydown={onSearchKey} />
+      <input aria-label="搜索笔记" bind:value={query} placeholder="搜索笔记，Enter 打开" spellcheck="false" onkeydown={onSearchKey} />
       {#if searchHits}<span class="hits">{searchHits.size}</span>{/if}
     </label>
 
-    <div class="controls material">
+    <div class="controls instrument-bank">
       <button class="icon-btn" aria-label="放大" use:tooltip={{ text: '放大' }} onclick={() => zoomBy(1.3)}><Icon name="plus" size={15} /></button>
       <button class="icon-btn" aria-label="缩小" use:tooltip={{ text: '缩小' }} onclick={() => zoomBy(1 / 1.3)}><Icon name="minus" size={15} /></button>
       <button class="icon-btn" aria-label="适应窗口" use:tooltip={{ text: '适应窗口（双击空白处）' }} onclick={fit}><Icon name="fit-width" size={15} /></button>
@@ -895,6 +898,7 @@
 
     {#if panelOpen}
       <div class="panel material" transition:fade={{ duration: motion(100) }}>
+        <div class="panel-title">图谱选项</div>
         <label class="option">
           <span>本地图谱<small>{focusName ? `只看“${focusName}”附近的笔记` : '先打开一篇笔记'}</small></span>
           <input type="checkbox" bind:checked={options.local} />
@@ -946,8 +950,8 @@
     </div>
 
     {#if status === 'ready' && noteCount === 0}
-      <div class="empty" transition:fade={{ duration: motion(120) }}>
-        <Icon name="graph" size={40} />
+      <div class="empty instrument-empty" transition:fade={{ duration: motion(120) }}>
+        <PluginGlyph id="graph" size={40} />
         <p>这个文件夹里还没有 Markdown 笔记。</p>
       </div>
     {:else if status === 'ready' && options.local && !focusPath}
@@ -963,6 +967,7 @@
     z-index: 2;
     overflow: hidden;
     contain: strict;
+    container: graphview / inline-size;
     background: var(--bg-primary);
   }
 
@@ -1044,9 +1049,27 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    width: 250px;
+    z-index: 1;
+    width: min(250px, calc(100% - 24px));
+    max-height: calc(100% - 64px);
+    overflow: auto;
     padding: 8px;
     border-radius: 12px;
+  }
+
+  .panel-title {
+    padding: 4px 6px 7px;
+    font-size: 12px;
+    font-weight: 650;
+    color: var(--text-primary);
+    border-bottom: 1px solid var(--separator);
+  }
+  .search:focus-within { outline: 2px solid var(--text-accent); outline-offset: -2px; }
+
+  @container graphview (max-width: 370px) {
+    .search { right: 12px; width: auto; }
+    .controls { top: 48px; }
+    .panel { top: 86px; max-height: calc(100% - 98px); }
   }
 
   .divider {
@@ -1139,12 +1162,12 @@
     height: 24px;
     padding: 0 9px 0 8px;
     border: none;
-    border-radius: 12px;
+    border-radius: 6px;
     font: inherit;
     font-size: 11.5px;
     color: var(--text-secondary);
     background: color-mix(in srgb, var(--bg-hover) 70%, transparent);
-    backdrop-filter: blur(12px);
+    border: 1px solid var(--instrument-rule);
     cursor: default;
     transition:
       background-color var(--duration-fast) var(--ease),

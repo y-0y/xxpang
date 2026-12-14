@@ -152,11 +152,20 @@ try {
     }
   })()`)
   if (theme === 'sage') {
-    check('flat notes keep their original layout', layout.searchRadius === '7px' && layout.rail === 'auto' && layout.dot === 'auto')
+    check('flat notes have a recessed search field and slim selection mark', layout.searchRadius === '8px' && layout.rail === 'auto' && layout.dot === '2px', JSON.stringify(layout))
   } else {
     check('Retroma notes show a capsule, date rail and paper selection', layout.searchRadius === '999px' && layout.rail === '1.5px' && layout.dot === '8px' && layout.halo !== 'none' && layout.paper, JSON.stringify(layout))
     check('title and time share the first row above the full-width preview', layout.aligned, JSON.stringify(layout))
   }
+
+  await evaluate("document.querySelector('.note.selected').focus()")
+  await key('End', 'End', 35)
+  check('End moves focus to the older note without changing the open note',
+    await evaluate("document.activeElement.classList.contains('note') && document.activeElement.textContent.includes('上周的会议') && document.querySelector('.note.selected .title').textContent === '购物清单'"))
+  await key('Home', 'Home', 36)
+  check('Home returns to the first note, the only notes-list Tab stop',
+    await evaluate(`document.activeElement.matches('.note.selected') && document.querySelectorAll('.note[tabindex="0"]').length === 1`))
+  await evaluate("document.querySelector('.cm-content').focus()")
 
   // 2b. Checklist, as in Notes on the iPhone: one button turns the line into
   // a checklist item, Enter adds the next one, clicking a circle ticks it.
@@ -201,6 +210,7 @@ try {
   await sleep(300)
   check('search finds notes by their text', JSON.stringify(await textOf('.note .title')) === '["购物清单"]', JSON.stringify(await textOf('.note .title')))
   await click(await rectOf('.notes-panel .clear'))
+  check('clearing notes search returns keyboard focus', await evaluate("document.activeElement.matches('.notes-panel .search input')"))
 
   // 5. New note while an empty one is in front reuses it.
   await click(await rectOf('.notes-panel .new'))

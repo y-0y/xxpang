@@ -5,6 +5,8 @@ import {
   dropFolderIcons,
   FOLDER_GLYPHS,
   FOLDER_ICONS,
+  matchFolderIcons,
+  PLAIN_FOLDER,
   folderIconColor,
   normalizeFolderIcons,
   pickFolderIcon,
@@ -65,6 +67,11 @@ describe('folder icon map', () => {
     expect(rebaseFolderIcons(map, 'C:\\v\\a', 'C:\\v\\x')).toEqual({ 'c:\\v\\x': 'book', 'c:\\v\\x\\sub': 'code', 'c:\\v\\ab': 'star' })
   })
 
+  it('prefers the user choice when tree refresh discovers the destination before the rename finishes', () => {
+    const stale = normalizeFolderIcons({ '/vault/old': 'pen', '/vault/new': 'book' })
+    expect(Object.values(rebaseFolderIcons(stale, '/vault/old', '/vault/new'))).toEqual(['pen'])
+  })
+
   it('forgets a deleted folder and its subfolders', () => {
     expect(dropFolderIcons(map, 'C:\\v\\a')).toEqual({ 'c:\\v\\ab': 'star' })
   })
@@ -72,5 +79,25 @@ describe('folder icon map', () => {
   it('keeps only known designs on absolute paths when loading', () => {
     expect(normalizeFolderIcons({ 'C:\\v\\a': 'book', 'relative\\x': 'book', 'c:\\v\\b': 'nope', 'c:\\v\\c': 5 })).toEqual({ 'c:\\v\\a': 'book' })
     expect(normalizeFolderIcons('junk')).toEqual({})
+  })
+})
+
+describe('folder icon chooser', () => {
+  it('searches Chinese, category, or English id without changing document state', () => {
+    expect(matchFolderIcons('书本').map((d) => d.id)).toEqual(['book'])
+    expect(matchFolderIcons('  BOOK  ', '学习工作').map((d) => d.id)).toEqual(['book'])
+    expect(matchFolderIcons('BOOK', '生活收藏')).toEqual([])
+    expect(matchFolderIcons('生活收藏')).toEqual(matchFolderIcons('', '生活收藏'))
+    expect(matchFolderIcons('')).toHaveLength(20)
+  })
+
+  it('random preview never repeats the previous draft even with crowded siblings', () => {
+    const except = 'star'
+    expect(pickFolderIcon(FOLDER_ICONS.filter(d => d.id !== except).map(d => d.id), () => 0, except)).not.toBe(except)
+  })
+
+  it('honors an explicit reset through normalization and moving the parent', () => {
+    const map = normalizeFolderIcons({ '/vault/Notes/sub': PLAIN_FOLDER, '/vault/Notes': 'book', '/vault/bad': 'unknown' })
+    expect(rebaseFolderIcons(map, '/vault/Notes', '/vault/Research')).toEqual({ '\\vault\\research': 'book', '\\vault\\research\\sub': PLAIN_FOLDER })
   })
 })

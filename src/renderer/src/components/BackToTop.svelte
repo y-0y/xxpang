@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { StateEffect, Text } from '@codemirror/state'
   import { scale } from 'svelte/transition'
   import { motion } from '../lib/motion'
   import { tooltip } from '../lib/tooltip'
@@ -13,6 +14,12 @@
 
   let visible = $state(false)
   let progress = $state(0)
+  let atTop = $state(false)
+  let returnControl: HTMLButtonElement | undefined = $state()
+  let focusReturn = false
+  let origin = $state.raw<{ id: string; doc: Text; snapshot: StateEffect<unknown> } | null>(null)
+  const reading = $derived(Boolean(tabs.active?.markdown && tabs.active?.mode === 'reading'))
+  const canReturn = $derived(atTop && reading && origin?.id === tabs.active?.id && origin !== null)
 
   // Ring geometry (viewBox 44, stroke 2.5).
   const RADIUS = 20
@@ -21,6 +28,8 @@
   function measure() {
     const range = scroller.scrollHeight - scroller.clientHeight
     const top = scroller.scrollTop
+    if (atTop && top > 2) origin = null
+    atTop = top <= 2
     progress = range > 0 ? Math.min(1, Math.max(0, top / range)) : 0
     visible = range > 0 && top > Math.min(scroller.clientHeight * 0.6, 600)
   }
@@ -41,21 +50,44 @@
     }
   })
 
-  // Switching tabs swaps the document without necessarily scrolling.
+  let animation = 0
+  // A pending animation belongs to its tab, not the next document.
   $effect(() => {
     void tabs.active?.id
-    requestAnimationFrame(measure)
+    void reading
+    origin = null
+    focusReturn = false
+    cancelAnimationFrame(animation)
+    const frame = requestAnimationFrame(measure)
+    return () => cancelAnimationFrame(frame)
   })
-
-  let animation = 0
 
   /**
    * Eased scroll driven frame by frame. Native smooth scrolling stops short
    * when CodeMirror re-measures lines mid-flight; this always lands at 0.
    */
-  function toTop() {
+  $effect(() => {
+    if (returnControl && focusReturn) {
+      focusReturn = false
+      // If the user has moved focus elsewhere during the scroll, don't steal it.
+      if (document.activeElement === document.body || document.activeElement?.classList.contains('to-top')) {
+        returnControl.focus({ preventScroll: true })
+      }
+    }
+  })
+
+  function toTop(event: MouseEvent) {
     cancelAnimationFrame(animation)
     const start = scroller.scrollTop
+    const view = tabs.view
+    const id = tabs.active?.id
+    if (reading && id && view?.scrollDOM === scroller && start > 2) {
+      origin = { id, doc: view.state.doc, snapshot: view.scrollSnapshot() }
+      focusReturn = event.detail === 0 && document.activeElement === event.currentTarget
+    } else {
+      origin = null
+      focusReturn = false
+    }
     const duration = motion(Math.min(700, 260 + start / 12))
     if (duration === 0 || start <= 0) {
       scroller.scrollTop = 0
@@ -71,9 +103,26 @@
     animation = requestAnimationFrame(step)
   }
 
+  function returnToReading() {
+    const saved = origin
+    origin = null
+    const view = tabs.view
+    if (view?.scrollDOM !== scroller) return
+    if (saved && saved.id === tabs.active?.id && saved.doc === view.state.doc) {
+      cancelAnimationFrame(animation)
+      view.dispatch({ effects: saved.snapshot })
+    }
+    // This one-shot chip disappears. Put keyboard focus back on the reader.
+    view.focus()
+  }
+
   // Scrolling by hand (wheel, keys, drag) takes over from the animation.
   $effect(() => {
-    const stop = () => cancelAnimationFrame(animation)
+    const stop = () => {
+      cancelAnimationFrame(animation)
+      origin = null
+      focusReturn = false
+    }
     scroller.addEventListener('wheel', stop, { passive: true })
     scroller.addEventListener('mousedown', stop)
     scroller.addEventListener('keydown', stop)
@@ -107,27 +156,60 @@
     </svg>
     <span class="arrow"><Icon name="arrow-up" size={17} /></span>
   </button>
+{:else if canReturn}
+  <button
+    bind:this={returnControl}
+    class="return-reading"
+    aria-label="返回刚才的阅读位置"
+    use:tooltip={{ text: '返回刚才的阅读位置' }}
+    onclick={returnToReading}
+    transition:scale={{ start: 0.92, duration: motion(140) }}
+  >
+    <Icon name="undo" size={14} />
+    <span>返回阅读位置</span>
+  </button>
 {/if}
 
 <style>
-  .to-top {
+  .to-top, .return-reading {
     position: absolute;
-    right: 26px;
-    bottom: 22px;
+    right: clamp(9px, 1.5cqw, 20px);
+    bottom: clamp(10px, 2cqh, 19px);
     z-index: 5;
+  }
+
+  .return-reading {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: calc(100% - 20px);
+    min-height: 30px;
+    padding: 4px 10px;
+    border: 1px solid var(--paper-control-edge);
+    border-radius: var(--radius-md);
+    color: var(--text-secondary);
+    background: var(--paper-control);
+    box-shadow: var(--shadow-control);
+    font-size: 12px;
+    font-weight: 550;
+    text-align: start;
+  }
+
+  .return-reading:hover { background: var(--bg-hover); color: var(--text-primary); }
+  .return-reading :global(svg) { flex: none; color: var(--text-accent); }
+  .return-reading span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .to-top {
     display: grid;
     place-items: center;
-    width: 44px;
-    height: 44px;
+    width: 36px;
+    height: 36px;
     padding: 0;
-    border: none;
+    border: 1px solid var(--separator);
     border-radius: 50%;
     color: var(--text-secondary);
-    background: var(--bg-popover);
-    backdrop-filter: blur(20px) saturate(1.6);
-    box-shadow:
-      0 0 0 0.5px var(--border-control),
-      0 4px 14px rgba(0, 0, 0, 0.14);
+    background: var(--bg-elevated);
+    box-shadow: 0 4px 12px -7px color-mix(in srgb, var(--text-primary) 40%, transparent);
     cursor: default;
     transition:
       transform var(--duration-medium) var(--ease),
@@ -138,9 +220,7 @@
   .to-top:hover {
     color: var(--text-accent);
     transform: translateY(-2px);
-    box-shadow:
-      0 0 0 0.5px var(--border-control),
-      0 8px 22px rgba(0, 0, 0, 0.2);
+    box-shadow: 0 6px 16px -8px color-mix(in srgb, var(--text-primary) 46%, transparent);
   }
 
   .to-top:active {
@@ -168,7 +248,6 @@
   .bar {
     stroke: var(--accent);
     stroke-linecap: round;
-    transition: stroke-dashoffset 120ms linear;
   }
 
   .arrow {

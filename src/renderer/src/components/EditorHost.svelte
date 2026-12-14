@@ -14,6 +14,7 @@
   import BackToTop from './BackToTop.svelte'
   import { formulaMenu, formulaOf } from '../lib/math-copy'
   import { checkFormulas, formulaIssueEntries } from '../state/math-tools'
+  import { canExcerptMarkdown, excerptSelection } from '../state/pdf-excerpt'
   import { copyAsWord } from '../state/word'
 
   let host: HTMLDivElement
@@ -89,6 +90,7 @@
     if (selected && items.length) items.push('separator')
     if (selected) items.push({ label: '复制', hint: 'Ctrl+C', run: () => document.execCommand('copy') })
     if (selected && tabs.active?.markdown) items.push({ label: '复制为 Word 格式（公式可编辑）', hint: 'Ctrl+Shift+C', run: () => void copyAsWord() })
+    if (canExcerptMarkdown()) items.push({ label: '摘录选区到笔记…', run: excerptSelection })
     const highlights = highlightMenu()
     if (highlights.length) {
       if (items.length) items.push('separator')
@@ -188,29 +190,34 @@
   )
 </script>
 
-{#if fileAlert}
-  <div class="file-banner" role="alert">
-    <span class="file-banner-text">
-      {#if fileAlert.missing}
-        文件已在磁盘上删除，当前内容仍保留在标签页中。
-      {:else}
-        磁盘上的文件已被外部更改，保存前建议先重新加载或另存。
-      {/if}
-    </span>
-    <div class="file-banner-actions">
-      {#if fileAlert.conflict}
-        <button type="button" class="banner-btn primary" onclick={() => void tabs.reloadFromDisk(fileAlert.id)}>重新加载</button>
-        <button type="button" class="banner-btn" onclick={() => void tabs.save(fileAlert.id)}>覆盖保存…</button>
-      {:else}
-        <button type="button" class="banner-btn primary" onclick={() => void tabs.save(fileAlert.id, { saveAs: true })}>另存为…</button>
-      {/if}
+<div class="editor-stage" class:stage-hidden={!tabs.active || Boolean(tabs.active.viewer)}>
+  {#if fileAlert}
+    <div class="file-banner" role="alert">
+      <div class="file-banner-copy">
+        <strong>{fileAlert.missing ? '原文件已移走' : '检测到磁盘版本变化'}</strong>
+        <span class="file-banner-text">
+          {#if fileAlert.missing}
+            当前内容仍保留在标签页中。
+          {:else}
+            可先重新加载磁盘版本，或确认用当前内容覆盖。
+          {/if}
+        </span>
+      </div>
+      <div class="file-banner-actions">
+        {#if fileAlert.conflict}
+          <button type="button" class="banner-btn primary" onclick={() => void tabs.reloadFromDisk(fileAlert.id)}>重新加载</button>
+          <button type="button" class="banner-btn" onclick={() => void tabs.save(fileAlert.id)}>覆盖保存…</button>
+        {:else}
+          <button type="button" class="banner-btn primary" onclick={() => void tabs.save(fileAlert.id, { saveAs: true })}>另存为…</button>
+        {/if}
+      </div>
     </div>
-  </div>
-{/if}
+  {/if}
 
-<!-- Hidden with visibility, not display, so CodeMirror can keep measuring. -->
-<div class="editor-host" class:hidden={!tabs.active || tabs.active.viewer} class:with-banner={Boolean(fileAlert)} bind:this={host} oncontextmenu={onContextMenu} role="presentation"></div>
-{#if scroller && tabs.active && !tabs.active.viewer}<BackToTop {scroller} />{/if}
+  <!-- Keep CodeMirror measurable even when a plugin viewer occupies the pane. -->
+  <div class="editor-host" data-mode={tabs.active?.mode} bind:this={host} oncontextmenu={onContextMenu} role="presentation"></div>
+  {#if scroller && tabs.active && !tabs.active.viewer}<BackToTop {scroller} />{/if}
+</div>
 {#if hud}<div class="font-hud" role="status" transition:fade={{ duration: motion(120) }}>{hud}</div>{/if}
 
 <style>
@@ -226,84 +233,98 @@
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     color: var(--text-primary);
-    background: var(--bg-popover);
-    backdrop-filter: blur(20px) saturate(1.6);
-    box-shadow:
-      0 0 0 0.5px var(--border-control),
-      0 6px 18px -6px color-mix(in srgb, var(--accent) 40%, rgba(0, 0, 0, 0.3));
+    background: var(--bg-elevated);
+    border: 1px solid var(--separator);
+    box-shadow: 0 6px 18px -12px color-mix(in srgb, var(--text-primary) 45%, transparent);
     transform: translateX(-50%);
     pointer-events: none;
   }
 
-  .file-banner {
+  .editor-stage {
     position: absolute;
-    inset: 0 0 auto 0;
+    inset: 0;
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    container-type: inline-size;
+  }
+
+  .editor-stage.stage-hidden {
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  .file-banner {
+    position: relative;
     z-index: 4;
     display: flex;
+    flex: none;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    min-height: 36px;
-    padding: 6px 16px;
-    font-size: 12.5px;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    margin: 10px 12px 0;
+    padding: 8px 11px;
+    font-size: 12px;
     color: var(--text-primary);
-    background: color-mix(in srgb, var(--warning) 16%, var(--bg-primary));
-    border-bottom: 1px solid color-mix(in srgb, var(--warning) 35%, var(--separator));
+    background: color-mix(in srgb, var(--warning) 9%, var(--bg-elevated));
+    border: 1px solid color-mix(in srgb, var(--warning) 24%, var(--separator));
+    border-radius: 10px;
+  }
+
+  .file-banner-copy {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+    flex: 1 1 185px;
   }
 
   .file-banner-text {
-    min-width: 0;
+    color: var(--text-secondary);
     line-height: 1.4;
+    overflow-wrap: anywhere;
   }
 
   .file-banner-actions {
     display: flex;
     flex: none;
-    align-items: center;
+    flex-wrap: wrap;
     gap: 6px;
+    max-width: 100%;
   }
 
   .banner-btn {
-    height: 24px;
-    padding: 0 10px;
-    border: none;
-    border-radius: 6px;
+    min-height: 28px;
+    padding: 4px 9px;
+    border: 1px solid var(--border-control);
+    border-radius: 7px;
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 550;
     color: var(--text-primary);
     background: var(--bg-elevated);
-    box-shadow: 0 0 0 0.5px var(--border-control);
     cursor: default;
   }
 
-  .banner-btn:hover {
-    background: var(--bg-hover);
+  .banner-btn:hover { background: var(--bg-active); }
+  .banner-btn.primary { background: color-mix(in srgb, var(--accent) 12%, var(--bg-elevated)); }
+  .banner-btn.primary:hover { background: color-mix(in srgb, var(--accent) 18%, var(--bg-elevated)); }
+
+  .editor-host { flex: 1; min-height: 0; min-width: 0; }
+  .editor-host :global(.cm-editor) { height: 100%; }
+
+  /* Give the reading pane more breathing room without changing the user's
+     column width or font settings. The outer canvas stays quiet and opaque. */
+  .editor-host[data-mode='reading'] :global(.cm-content) {
+    padding-top: clamp(24px, 5cqw, 46px);
   }
 
-  .banner-btn.primary {
-    color: var(--text-on-accent);
-    background: var(--accent);
-    box-shadow: none;
+  :global(:root:not(.has-backdrop, [data-look='retro'])) .editor-host[data-mode='reading'] :global(.cm-editor) {
+    --reading-edge: color-mix(in srgb, var(--bg-sidebar-solid) 47%, var(--bg-primary-solid));
+    background-image: linear-gradient(90deg,
+      var(--reading-edge), transparent min(24px, 2.8cqw),
+      transparent max(calc(100% - 24px), 97.2cqw), var(--reading-edge));
   }
 
-  .banner-btn.primary:hover {
-    background: var(--accent-hover);
-  }
-
-  .editor-host {
-    position: absolute;
-    inset: 0;
-  }
-
-  .editor-host.with-banner {
-    top: 36px;
-  }
-
-  .editor-host.hidden {
-    visibility: hidden;
-  }
-
-  .editor-host :global(.cm-editor) {
-    height: 100%;
-  }
+  .editor-host :global(.cm-panel .cm-textfield) { min-width: min(188px, 100%); }
+  .editor-host :global(.cm-panel .cm-button) { min-height: 27px; }
 </style>

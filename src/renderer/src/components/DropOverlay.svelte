@@ -7,6 +7,8 @@
   import { app, RIBBON_WIDTH } from '../state/app.svelte'
   import { ui } from '../state/ui.svelte'
   import { workspace } from '../state/workspace.svelte'
+  import TreeGlyph from './TreeGlyph.svelte'
+  import type { FileMark } from '../lib/tree-glyph'
 
   /*
    * Shown while files are dragged over the window. App.svelte still opens
@@ -119,6 +121,8 @@
     ].filter((chip): chip is { id: string; label: string; hint: string } => Boolean(chip))
   )
 
+  const markup: Record<string, FileMark | 'folder'> = { md: 'markdown', pdf: 'pdf', html: 'html', data: 'table', folder: 'folder' }
+
   // Folders (and .md on Windows) carry no MIME type, so they never light up.
   const lit = (id: string) => kinds.has(id)
 </script>
@@ -168,6 +172,7 @@
       <div class="chips">
         {#each chips as chip (chip.id)}
           <div class="chip" class:lit={lit(chip.id)}>
+            <TreeGlyph mark={markup[chip.id] ?? 'file'} />
             <span class="ext">{chip.label}</span>
             <span class="hint">{chip.hint}</span>
           </div>
@@ -196,7 +201,11 @@
     display: flex;
     flex-direction: column;
     gap: 14px;
-    width: min(520px, calc(100vw - 48px));
+    width: min(520px, calc(100% - 20px));
+    max-height: calc(100% - 20px);
+    min-height: 0;
+    overflow: auto;
+    border: 1px solid var(--paper-control-edge);
     padding: 18px;
     border-radius: 14px;
   }
@@ -205,7 +214,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: 34px 20px 28px;
+    padding: clamp(12px, 4vh, 34px) 14px;
     border: 1.5px dashed color-mix(in srgb, var(--accent) 55%, transparent);
     border-radius: 10px;
     background: var(--accent-soft);
@@ -253,8 +262,7 @@
 
   .chips {
     display: grid;
-    grid-auto-columns: 1fr;
-    grid-auto-flow: column;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 76px), 1fr));
     gap: 10px;
   }
 
@@ -265,8 +273,9 @@
     gap: 3px;
     padding: 12px 6px 10px;
     border-radius: 9px;
-    background: var(--bg-hover);
-    box-shadow: 0 0 0 0.5px var(--border-control);
+    text-align: center;
+    background: var(--paper-control);
+    box-shadow: inset 0 0 0 1px var(--paper-control-edge);
     transition:
       background-color var(--duration-fast) var(--ease),
       box-shadow var(--duration-fast) var(--ease);
@@ -280,7 +289,7 @@
 
   .hint {
     font-size: 11px;
-    color: var(--text-tertiary);
+    color: var(--text-secondary);
   }
 
   .chip.lit {

@@ -8,6 +8,8 @@
   import { app } from '../state/app.svelte'
   import { tabs, type TabMeta } from '../state/tabs.svelte'
   import { ui } from '../state/ui.svelte'
+  import '../styles/viewer-controls.css'
+  import PluginGlyph from './PluginGlyph.svelte'
   import Icon from './Icon.svelte'
 
   /** The subset of Electron's <webview> element used here. */
@@ -131,9 +133,10 @@
   }
 </script>
 
-<div class="web" class:hidden={!active}>
+<div class="web viewer-instruments" class:hidden={!active}>
   {#if barOpen}
     <div class="bar" transition:slide={{ duration: motion(160) }}>
+      <div class="instrument-bank" role="group" aria-label="导航">
       <button class="tool" aria-label="后退" disabled={!canBack} use:tooltip={{ text: '后退' }} onclick={() => view?.goBack()}>
         <Icon name="arrow-left" size={15} />
       </button>
@@ -149,12 +152,14 @@
         <Icon name={loading ? 'x' : 'reload'} size={15} />
       </button>
 
+      </div>
       {#if editing}
         <form class="address editing" onsubmit={submit}>
           <Icon name="search" size={13} />
           <input
             bind:this={input}
             bind:value={draft}
+            aria-label="网址或搜索词"
             placeholder="输入网址或要搜索的词"
             spellcheck="false"
             autocomplete="off"
@@ -163,8 +168,13 @@
           />
         </form>
       {:else}
-        <button class="address" aria-label="地址栏：点击输入新网址" onclick={startEditing}>
-          <span class="lock" class:insecure={!parts.secure}>{parts.secure ? '🔒︎' : '⚠︎'}</span>
+        <button class="address" aria-label="地址栏：点击输入新网址" title={parts.secure ? `HTTPS · ${parts.host}` : `非 HTTPS · ${parts.host}`} onclick={startEditing}>
+          <span class="lock" class:insecure={!parts.secure} title={parts.secure ? 'HTTPS 连接' : '非 HTTPS 连接'}>
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              {#if parts.secure}<rect x="3.7" y="7" width="8.6" height="6.8" rx="1.5"/><path d="M5.6 7V5a2.4 2.4 0 0 1 4.8 0v2M8 10v1"/>
+              {:else}<path d="M7.1 3.1a1 1 0 0 1 1.8 0L14 12.2a1 1 0 0 1-.9 1.5H2.9a1 1 0 0 1-.9-1.5Z M8 6.6v2.9m0 1.8v.15"/>{/if}
+            </svg>
+          </span>
           <span class="host">{parts.host}</span><span class="rest">{parts.rest}</span>
         </button>
       {/if}
@@ -186,9 +196,9 @@
   <div class="frame" bind:this={host}></div>
 
   {#if failure}
-    <div class="failure">
-      <div class="card">
-        <span class="globe"><Icon name="globe" size={30} /></span>
+    <div class="failure" class:full={!barOpen}>
+      <div class="card instrument-empty">
+        <PluginGlyph id="webview" size={38} />
         <h3>无法打开这个网页</h3>
         <p>{failure.description || `错误 ${failure.code}`}</p>
         <code>{failure.url}</code>
@@ -223,7 +233,7 @@
     align-items: center;
     gap: 2px;
     flex: none;
-    height: 38px;
+    height: 42px;
     padding: 0 8px;
     border-bottom: 1px solid var(--separator);
     background: var(--bg-toolbar);
@@ -257,7 +267,7 @@
     gap: 6px;
     flex: 1;
     min-width: 0;
-    height: 26px;
+    height: 29px;
     margin: 0 6px;
     padding: 0 10px;
     border: none;
@@ -265,7 +275,8 @@
     font-size: 12.5px;
     text-align: left;
     color: var(--text-tertiary);
-    background: var(--bg-hover);
+    background: var(--instrument-paper);
+    border: 1px solid var(--border-control);
     overflow: hidden;
     white-space: nowrap;
     cursor: text;
@@ -292,9 +303,11 @@
   }
 
   .lock {
+    display: grid;
+    place-items: center;
     flex: none;
     font-size: 11px;
-    color: var(--success, var(--text-tertiary));
+    color: var(--text-secondary);
   }
 
   .lock.insecure {
@@ -302,7 +315,10 @@
   }
 
   .host {
-    flex: none;
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     color: var(--text-primary);
   }
 
@@ -339,6 +355,10 @@
     to {
       left: 100%;
     }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .progress::after { animation: none; width: 100%; }
   }
 
   .handle {
@@ -380,7 +400,7 @@
 
   .failure {
     position: absolute;
-    inset: 38px 0 0;
+    inset: 42px 0 0;
     z-index: 2;
     display: grid;
     place-items: center;
@@ -397,9 +417,8 @@
     text-align: center;
   }
 
-  .globe {
-    color: var(--text-tertiary);
-  }
+  .failure.full { inset: 0; }
+  .failure.full .card { max-width: 100%; }
 
   h3 {
     margin: 6px 0 0;

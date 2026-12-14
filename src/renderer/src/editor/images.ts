@@ -118,15 +118,22 @@ export function resizeImage(view: EditorView, wrap: HTMLElement, width: number |
   view.dispatch({ changes: { from: found.from, to: found.to, insert: next }, userEvent: 'image.resize' })
 }
 
-/** Dragging the right-edge handle: the width follows the pointer, the height keeps the shape. */
+/** Dragging the bottom-right handle: the width follows the pointer, the height keeps the shape. */
 function startResize(view: EditorView, wrap: HTMLElement, img: HTMLImageElement, event: PointerEvent): void {
   if (event.button !== 0 || !view.state.facet(EditorView.editable)) return
   event.preventDefault()
   event.stopPropagation()
   const handle = event.currentTarget as HTMLElement
   const column = columnWidth(wrap)
-  const start = img.getBoundingClientRect().width
+  const { width: start, height } = img.getBoundingClientRect()
   const x0 = event.clientX
+  const y0 = event.clientY
+  const dragWidth = (e: PointerEvent) => {
+    const dx = e.clientX - x0
+    const dy = e.clientY - y0
+    const delta = (dx * start + dy * height) * start / (start ** 2 + height ** 2)
+    return Math.min(Math.max(start + delta, MIN_WIDTH), column)
+  }
   let width = start
   const badge = document.createElement('span')
   badge.className = 'cm-lp-image-size'
@@ -134,13 +141,16 @@ function startResize(view: EditorView, wrap: HTMLElement, img: HTMLImageElement,
   wrap.classList.add('cm-lp-image-resizing')
   handle.setPointerCapture(event.pointerId)
   const show = () => {
-    img.style.width = `${width}px`
-    const chosen = chooseWidth(width, img.naturalWidth, column)
-    badge.textContent = chosen === null ? '默认大小' : `${chosen} px`
+    img.style.transform = `scale(${width / start})`
+    const dx = width - start
+    wrap.style.setProperty('--image-dx', `${dx}px`)
+    wrap.style.setProperty('--image-dy', `${dx * height / start}px`)
+    badge.style.translate = `${dx}px`
+    badge.textContent = `${Math.round(width)} × ${Math.round(width * height / start)} px`
   }
   show()
   const move = (e: PointerEvent) => {
-    width = Math.min(Math.max(start + e.clientX - x0, MIN_WIDTH), column)
+    width = dragWidth(e)
     show()
   }
   const end = (e: PointerEvent) => {
@@ -149,12 +159,13 @@ function startResize(view: EditorView, wrap: HTMLElement, img: HTMLImageElement,
     handle.removeEventListener('pointercancel', end)
     wrap.classList.remove('cm-lp-image-resizing')
     badge.remove()
-    if (e.type === 'pointercancel') {
-      img.style.width = ''
-      view.requestMeasure()
-      return
+    img.style.transform = ''
+    wrap.style.removeProperty('--image-dx')
+    wrap.style.removeProperty('--image-dy')
+    if (e.type === 'pointerup' && dragWidth(e) !== start) {
+      width = dragWidth(e)
+      resizeImage(view, wrap, chooseWidth(width, img.naturalWidth, column))
     }
-    resizeImage(view, wrap, chooseWidth(width, img.naturalWidth, column))
   }
   handle.addEventListener('pointermove', move)
   handle.addEventListener('pointerup', end)
@@ -216,23 +227,30 @@ export class ImageWidget extends WidgetType {
       view.requestMeasure()
     })
     img.src = src
+    img.addEventListener('click', (event) => {
+      if (event.ctrlKey || event.metaKey || !img.naturalWidth) return
+      event.preventDefault()
+      event.stopPropagation()
+      window.dispatchEvent(new CustomEvent('xxpang:image-view', { detail: img }))
+    })
     if (this.alt) img.title = this.alt
-    // Edit mode: drag the right edge to resize; double-click it for the default size.
+    wrap.append(img)
     const handle = document.createElement('span')
-    handle.className = 'cm-lp-image-handle'
-    handle.title = '拖动调整图片大小，双击还原'
+    handle.className = 'cm-lp-image-handle cm-lp-image-corner'
+    handle.title = '拖动等比调整大小，双击还原'
     handle.addEventListener('pointerdown', (event) => startResize(view, wrap, img, event))
     handle.addEventListener('dblclick', (event) => {
       event.preventDefault()
       resizeImage(view, wrap, null)
     })
-    wrap.append(img, handle)
+    wrap.append(handle)
     return wrap
   }
 
-  /** Clicks reach the editor, which puts the cursor there and shows the source; the handle keeps its own. */
   ignoreEvent(event: Event): boolean {
-    return event.target instanceof Element && event.target.classList.contains('cm-lp-image-handle')
+    if (!(event.target instanceof Element)) return false
+    if (event.target.classList.contains('cm-lp-image-handle')) return true
+    return event.target instanceof HTMLImageElement && !(event instanceof MouseEvent && (event.ctrlKey || event.metaKey))
   }
 }
 
@@ -250,33 +268,46 @@ export const imageTheme = EditorView.baseTheme({
     height: 'auto',
     borderRadius: '8px',
     boxShadow: '0 1px 3px rgba(0, 0, 0, 0.12)',
-    cursor: 'text'
+    cursor: 'zoom-in',
+    transformOrigin: 'top left'
   },
-  // A slim bar on the right edge, shown on hover in edit mode.
   '.cm-lp-image-handle': {
     position: 'absolute',
-    top: '50%',
-    right: '6px',
-    width: '6px',
-    height: 'min(44px, 50%)',
-    transform: 'translateY(-50%)',
-    borderRadius: '3px',
-    border: '1px solid var(--border-control)',
-    backgroundColor: 'var(--bg-elevated)',
-    boxShadow: 'var(--shadow-control)',
-    cursor: 'ew-resize',
-    opacity: '0',
-    transition: 'opacity var(--duration-fast) var(--ease)'
+    touchAction: 'none',
+    transition: 'opacity var(--duration-fast) var(--ease)',
+    right: '2px',
+    bottom: '6px',
+    width: '24px',
+    height: '24px',
+    translate: 'var(--image-dx, 0px) var(--image-dy, 0px)',
+    borderRadius: '7px',
+    background: 'var(--accent)',
+    boxShadow: '0 1px 4px #0003',
+    cursor: 'nwse-resize',
+    opacity: '0'
   },
-  // A wider target than the bar itself.
-  '.cm-lp-image-handle::before': { content: '""', position: 'absolute', inset: '-6px -8px' },
+  '.cm-lp-image-corner::before': {
+    content: '""',
+    position: 'absolute',
+    inset: '0',
+    margin: 'auto',
+    width: '11px',
+    height: '11px',
+    background: 'repeating-linear-gradient(135deg, transparent 0 3px, white 3px 5px)',
+    clipPath: 'polygon(100% 0, 100% 100%, 0 100%)',
+    border: 'none',
+    borderRadius: '0',
+    boxShadow: 'none'
+  },
   '.cm-lp-image:hover .cm-lp-image-handle, .cm-lp-image-resizing .cm-lp-image-handle': { opacity: '1' },
   '.cm-content[contenteditable="false"] .cm-lp-image-handle': { display: 'none' },
+  '.cm-lp-image-resizing': { zIndex: '2' },
   '.cm-lp-image-resizing img': { outline: '2px solid var(--focus-ring)', outlineOffset: '1px' },
   '.cm-lp-image-size': {
     position: 'absolute',
     top: '10px',
     right: '10px',
+    whiteSpace: 'nowrap',
     padding: '1px 7px',
     borderRadius: '999px',
     fontSize: '11px',

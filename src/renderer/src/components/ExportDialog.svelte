@@ -2,7 +2,9 @@
   import { renderDiagram } from '../lib/diagrams'
   import { markdownToDocx } from '../lib/docx'
   import { docxAssets } from '../lib/docx-assets'
-  import Icon, { type IconName } from './Icon.svelte'
+  import Icon from './Icon.svelte'
+  import TreeGlyph from './TreeGlyph.svelte'
+  import type { FileMark } from '../lib/tree-glyph'
   import type { ExportFormat } from '../../../shared/ipc'
   import { call, errorMessage } from '../lib/api'
   import { folderUrl, renderDocument } from '../lib/export-html'
@@ -64,11 +66,11 @@
     }
   })
 
-  const FORMATS: { id: ExportFormat; label: string; icon: IconName }[] = [
-    { id: 'pdf', label: 'PDF', icon: 'pdf' },
-    { id: 'html', label: 'HTML', icon: 'html' },
-    { id: 'png', label: 'PNG 图片', icon: 'image' },
-    { id: 'docx', label: 'Word', icon: 'file' }
+  const FORMATS: { id: ExportFormat; label: string; mark: FileMark }[] = [
+    { id: 'pdf', label: 'PDF', mark: 'pdf' },
+    { id: 'html', label: 'HTML', mark: 'html' },
+    { id: 'png', label: 'PNG 图片', mark: 'image' },
+    { id: 'docx', label: 'Word', mark: 'word' }
   ]
   const THEME_CHOICES: { id: ThemeChoice; label: string }[] = [
     { id: 'light', label: '浅色' },
@@ -209,7 +211,7 @@
             {#each FORMATS as format (format.id)}
               <label class="format">
                 <input type="radio" name="export-format" value={format.id} bind:group={options.format} />
-                <Icon name={format.icon} size={20} />
+                <TreeGlyph mark={format.mark} size={28} />
                 <span>{format.label}</span>
                 {#if options.format === format.id}
                   <span class="selected-mark"><Icon name="check" size={12} /></span>
@@ -361,7 +363,8 @@
 
   .sheet-header {
     padding: 22px var(--sheet-inset) 18px;
-    background: linear-gradient(145deg, color-mix(in srgb, var(--accent) 8%, var(--bg-elevated)), var(--bg-elevated) 62%);
+    border-bottom: 1px solid var(--separator);
+    background: var(--bg-elevated);
   }
 
   h2 {
@@ -384,7 +387,7 @@
   .sheet-body {
     display: grid;
     gap: 14px;
-    padding: 0 var(--sheet-inset) 18px;
+    padding: 14px var(--sheet-inset) 18px;
     overflow: auto;
     overscroll-behavior: contain;
   }
@@ -417,7 +420,7 @@
   .format {
     position: relative;
     display: flex;
-    min-height: 56px;
+    min-height: 63px;
     align-items: center;
     justify-content: center;
     flex-direction: column;
@@ -437,7 +440,7 @@
   .format:has(:checked) {
     border-color: var(--accent);
     color: var(--text-bright);
-    background: color-mix(in srgb, var(--accent) 11%, var(--bg-elevated));
+    background: var(--sidebar-active);
   }
 
   .selected-mark {

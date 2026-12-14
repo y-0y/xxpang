@@ -1,10 +1,11 @@
+import { isSearchablePath } from '../../../shared/text-search'
 /**
  * The open folder and its lazily loaded file tree. The tree is rendered as a
  * flat list of visible rows, which keeps keyboard navigation simple.
  */
 import { SvelteMap, SvelteSet } from 'svelte/reactivity'
 import { sortEntries } from '../../../shared/file-sort'
-import { dropFolderIcons, folderKey, pickFolderIcon, rebaseFolderIcons } from '../../../shared/folder-icons'
+import { dropFolderIcons, folderKey, pickFolderIcon, rebaseFolderIcons, type FolderGlyph, PLAIN_FOLDER } from '../../../shared/folder-icons'
 import type { DirEntry, FileList, FsEvent } from '../../../shared/ipc'
 import { call, errorMessage, isNotFound } from '../lib/api'
 import { basename, dirname, isInside, isMarkdownPath, rebase, samePath } from '../lib/paths'
@@ -31,6 +32,7 @@ class WorkspaceStore {
   recent = $state<string[]>([])
   /** Bumped when a Markdown file in the folder is added, changed or removed, so backlinks refresh. */
   linkRevision = $state(0)
+  searchRevision = $state(0)
   /** Starred files, shared across all folders. */
   starred = $state<string[]>([])
   /** Icon design per folder (shared/folder-icons.ts), keyed by folderKey. */
@@ -71,6 +73,10 @@ class WorkspaceStore {
     this.files = null
     this.counts = new Map()
     this.root = root
+    void call('watch:workspace', root).catch((error) => {
+      ui.toast(`File watching is unavailable: ${errorMessage(error)}`, 'warning')
+    })
+
     this.selected = null
     this.children.clear()
     this.expanded.clear()
@@ -98,9 +104,6 @@ class WorkspaceStore {
     this.lastOpened = root
     this.opened++
     this.scheduleIndex(0)
-    void call('watch:workspace', root).catch((error) => {
-      ui.toast(`File watching is unavailable: ${errorMessage(error)}`, 'warning')
-    })
   }
 
   forget(root: string): void {
@@ -154,10 +157,13 @@ class WorkspaceStore {
     this.folderIcons = next
   }
 
-  /** A new random icon for one folder, different from its current one and its siblings'. */
-  rerollFolderIcon(path: string): void {
-    const current = this.folderIcon(path)
-    this.folderIcons = { ...this.folderIcons, [folderKey(path)]: pickFolderIcon([...this.siblingIcons(path), ...(current ? [current] : [])]) }
+  /** Suggest only; closing the dialog must not change the session. */
+  suggestFolderIcon(path: string, excluding: string): FolderGlyph {
+    return pickFolderIcon(this.siblingIcons(path), Math.random, excluding)
+  }
+
+  setFolderIcon(path: string, id: FolderGlyph | typeof PLAIN_FOLDER): void {
+    if (this.folderIcon(path) !== id) this.folderIcons = { ...this.folderIcons, [folderKey(path)]: id }
   }
 
   /** Follows a rename or move of a folder (and the folders inside it). */
@@ -264,7 +270,9 @@ class WorkspaceStore {
   handleFsEvents(events: FsEvent[]): void {
     const root = this.root
     if (!root) return
-    if (events.some((event) => isMarkdownPath(event.path) && isInside(event.path, root))) this.linkRevision++
+    const relevant = events.filter((event) => isInside(event.path, root))
+    if (relevant.some((event) => event.kind !== 'change' || isMarkdownPath(event.path))) this.linkRevision++
+    if (relevant.some((event) => event.kind === 'addDir' || event.kind === 'unlinkDir' || isSearchablePath(event.path))) this.searchRevision++
     const dirs = new Set<string>()
     for (const event of events) {
       // Edits only move a file when the tree is sorted by modified time.

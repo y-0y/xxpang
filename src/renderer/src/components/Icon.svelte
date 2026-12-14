@@ -4,6 +4,8 @@
   // Simple 24x24 stroke icons drawn for this app, plus the folder icon designs.
   export const ICONS = {
     ...FOLDER_GLYPHS,
+    copy: ['M9 9h12v12H9z', 'M15 6V3H3v12h3'],
+    download: ['M12 3v12m-5-5 5 5 5-5', 'M3 16v4h18v-4'],
     sidebar: ['M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z', 'M9 5v14'],
     x: ['M6.5 6.5l11 11', 'M17.5 6.5l-11 11'],
     layers: ['M12 3 21 8 12 13 3 8z', 'm3 12 9 5 9-5', 'm3 16 9 5 9-5'],
@@ -53,6 +55,7 @@
       'M4.5 14.5h2.5M17 14.5h2.5'
     ],
     'fit-width': ['M4.5 5v14M19.5 5v14', 'M8 12h8', 'M10.5 9.5L8 12l2.5 2.5M13.5 9.5L16 12l-2.5 2.5'],
+    'task-list': ['M9 4.5h10v15H5V8.5', 'm3.5 6.7 1.7 1.7L9 4.8', 'M8 12h8m-8 3.8h5'],
     'reading-status': ['M5 6h14M5 12h7M5 18h7', 'm15 16 2 2 4-5'],
     chevron: ['M9.5 6.5l5.5 5.5-5.5 5.5'],
     file: ['M14 3H7.5A1.5 1.5 0 0 0 6 4.5v15A1.5 1.5 0 0 0 7.5 21h9a1.5 1.5 0 0 0 1.5-1.5V7z', 'M14 3v4h4'],

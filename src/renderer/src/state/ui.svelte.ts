@@ -18,9 +18,14 @@ export interface ToastAction {
 }
 
 export interface PickerItem {
+  /** Display group and alternate search terms (e.g. English command names). */
+  group?: string
+  aliases?: string[]
   id: string
   label: string
   detail?: string
+  /** Optional ordered outline shown below a selected note template. */
+  outlinePreview?: string[]
   hint?: string
   /** Character ranges of `label` to highlight (search matches). */
   highlights?: [number, number][]
@@ -133,8 +138,10 @@ export interface CompareRequest {
 const DEFAULT_TIMEOUT: Record<ToastKind, number> = { info: 3500, success: 2500, warning: 7000, error: 9000 }
 
 class UiStore {
+  imagePreviewOpen = $state(false)
   toasts = $state<Toast[]>([])
   picker = $state.raw<PickerRequest | null>(null)
+  folderIconTarget = $state<string | null>(null)
   prompt = $state.raw<PromptRequest | null>(null)
   menu = $state.raw<MenuRequest | null>(null)
   /** The Aa format panel, opened below the point (x, y). */
@@ -144,9 +151,10 @@ class UiStore {
   exportTabId = $state<string | null>(null)
   compare = $state.raw<CompareRequest | null>(null)
   settingsOpen = $state(false)
+  settingsPlugin = $state<string | null>(null)
   /** Sidebar folder under a file drag, highlighted as the import target. */
   dropDir = $state<string | null>(null)
-  settingsSection = $state<'appearance' | 'background' | 'editor' | 'files' | 'shortcuts' | 'plugins' | 'advanced'>('appearance')
+  settingsSection = $state<'appearance' | 'background' | 'typography' | 'editor' | 'files' | 'shortcuts' | 'plugins' | 'advanced'>('appearance')
   private nextToast = 1
   private toastTimers = new Map<number, { timer: ReturnType<typeof setTimeout> | null; remaining: number; startedAt: number }>()
 

@@ -1,5 +1,4 @@
 import { findAccent } from '../../../shared/accents'
-import { mix } from './color'
 import type { ThemeSpec } from './themes'
 
 /**
@@ -16,7 +15,7 @@ export function withAccent(theme: ThemeSpec, id: string): ThemeSpec {
     ...theme,
     accent,
     selection: undefined,
-    sidebarActive: mix(accent, theme.sidebar, theme.dark ? 0.3 : 0.2),
+    sidebarActive: undefined,
     markdown: theme.markdown && { ...theme.markdown, link: accent }
   }
 }

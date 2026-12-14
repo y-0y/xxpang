@@ -144,17 +144,25 @@ export class HtmlViewer {
   private readonly roots = new Map<string, string>()
 
   /** Registers an HTML file; returns the URL its tab loads, and its title. */
-  async open(path: string): Promise<{ url: string; title: string | null }> {
+  async open(path: string) {
     if (!isHtmlPath(path)) throw new FsError('EINVAL', 'Not an HTML file.')
     const real = await fs.realpath(path)
     const stat = await fs.stat(real)
     if (!stat.isFile()) throw new FsError('EISDIR', 'Not a file.')
     if (stat.size > MAX_FILE_BYTES) throw new FsError('E2BIG', 'HTML 文件太大（超过 64 MB）。')
-    const head = await fs.readFile(real, 'utf8')
+    // The frame reads the actual page. Reading tens of MB again just to find
+    // <title> stalls opening large local reports for no benefit.
+    const file = await fs.open(real, 'r')
+    let head: string
+    try {
+      const prefix = Buffer.alloc(Math.min(stat.size, 65536))
+      const { bytesRead } = await file.read(prefix, 0, prefix.length, 0)
+      head = prefix.toString('utf8', 0, bytesRead)
+    } finally { await file.close() }
     const token = randomBytes(12).toString('hex')
     this.roots.set(token, dirname(real))
     while (this.roots.size > MAX_SESSIONS) this.roots.delete(this.roots.keys().next().value!)
-    return { url: `${HTML_SCHEME}://${token}/${encodeURIComponent(basename(real))}`, title: htmlTitle(head) }
+    return { url: `${HTML_SCHEME}://${token}/${encodeURIComponent(basename(real))}`, title: htmlTitle(head), mtimeMs: stat.mtimeMs, size: stat.size }
   }
 
   /** Serves one request, or a 403/404. Only files inside the page's folder. */

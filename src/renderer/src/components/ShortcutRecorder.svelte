@@ -76,6 +76,7 @@
     {/if}
     <button
       class="key"
+      aria-pressed={recording}
       class:recording
       class:empty={!value && !recording}
       aria-label="{label}快捷键"
@@ -95,7 +96,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 16px;
-    min-height: 50px;
+    min-height: 49px;
     padding: 6px 0;
   }
 
@@ -107,7 +108,8 @@
     display: flex;
     flex-direction: column;
     gap: 3px;
-    font-size: 13.5px;
+    font-size: 13px;
+    font-weight: 530;
   }
 
   .error {
@@ -136,7 +138,7 @@
     font-size: 12.5px;
     color: var(--text-primary);
     background: transparent;
-    cursor: default;
+    cursor: pointer;
     transition: background var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease);
   }
 
@@ -169,8 +171,8 @@
     font-size: 11.5px;
     font-weight: 600;
     color: var(--text-primary);
-    background: var(--bg-primary);
-    box-shadow: 0 1.5px 0 var(--border-strong);
+    background: var(--sheet, var(--bg-primary-solid));
+    box-shadow: 0 1px 0 var(--border-control);
   }
 
   .plus {
@@ -181,5 +183,10 @@
   .none {
     font-size: 12px;
     color: var(--text-tertiary);
+  }
+  @container (max-width: 450px) {
+    .row { flex-wrap: wrap; gap: 4px 10px; }
+    .actions { flex-wrap: wrap; min-width: 0; margin-inline-start: auto; }
+    .key { flex-wrap: wrap; min-width: 0; min-height: 30px; height: auto; }
   }
 </style>

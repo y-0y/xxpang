@@ -72,11 +72,11 @@ try {
       target: resume?.getAttribute('title'),
       older: [...page.querySelectorAll('.recent-row')].map((row) => row.getAttribute('title')),
       greeting: page.querySelector('h1').textContent.trim(),
-      illustration: page.querySelector('img').naturalWidth > 0
+      masthead: page.querySelector('.masthead .icon')?.naturalWidth > 0
     }
   })()`)
-  check('welcome prioritizes three actions and keeps its greeting and illustration',
-    welcome.cards.join() === '新建笔记,打开文件,打开文件夹' && welcome.greeting.endsWith('，写点什么吧') && welcome.illustration, JSON.stringify(welcome))
+  check('welcome prioritizes three actions and keeps its greeting and masthead',
+    welcome.cards.join() === '新建笔记,打开文件,打开文件夹' && welcome.greeting.endsWith('，写点什么吧') && welcome.masthead, JSON.stringify(welcome))
   check('continue sits next to the main actions and the earlier folder stays in recents',
     welcome.resume?.includes('继续上次的文件夹') && welcome.target === ws && welcome.older.length === 1 && welcome.older[0] === other, JSON.stringify(welcome))
   await main.eval(`${W}.setBounds({ x: 0, y: 0, width: 520, height: 550 }), ${W}.webContents.setZoomFactor(1.25)`); await sleep(400)
@@ -113,7 +113,7 @@ try {
   const empty = await page.eval(`(() => { const t = document.querySelector('.sidebar .tree').getBoundingClientRect(); return { x: t.x + 60, y: t.bottom - 40, h: t.height } })()`)
   await mouse('mouseMoved', empty); await mouse('mousePressed', empty, 'right'); await mouse('mouseReleased', empty, 'right'); await sleep(250)
   const emptyMenu = await page.eval(`[...document.querySelectorAll('.menu .item')].map((b) => b.textContent.trim()).join(',')`)
-  check('the tree fills the sidebar; right-clicking its empty space offers new file / folder', empty.h > 400 && emptyMenu.startsWith('New File…,New Folder…'), `${empty.h} ${emptyMenu}`)
+  check('the tree fills the sidebar; right-clicking its empty space offers new file / folder', empty.h > 400 && emptyMenu.startsWith('新建文件…,新建文件夹…'), `${empty.h} ${emptyMenu}`)
   await page.eval(`document.querySelector('.layer')?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`); await sleep(150)
   await shot('files')
 

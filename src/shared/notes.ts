@@ -45,10 +45,16 @@ function titleLine(rows: string[]): number {
 
 const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text)
 
+export function noteTitleFromLines(rows: Iterable<string>): string {
+  for (const row of rows) {
+    const title = plainLine(row, '')
+    if (title) return cut(title, 80)
+  }
+  return UNTITLED_NOTE
+}
+
 export function noteTitle(text: string): string {
-  const rows = text.split(/\r?\n/)
-  const at = titleLine(rows)
-  return at < 0 ? UNTITLED_NOTE : cut(plainLine(rows[at], ''), 80)
+  return noteTitleFromLines(text.split(/\r?\n/))
 }
 
 export function notePreview(text: string): string {

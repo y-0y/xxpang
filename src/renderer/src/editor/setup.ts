@@ -5,6 +5,7 @@ import { codeHighlightSpecs, resolveCodeLanguage } from './code-highlight'
 import { readingLock } from './history-step'
 import { markBar } from './mark-bar'
 import { editorPhrases } from './phrases'
+import { documentFindPanel } from './document-find'
 import { tableMarkBar } from './table-mark-bar'
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
 import { Compartment, EditorState, Prec, type Extension } from '@codemirror/state'
@@ -14,6 +15,8 @@ import {
   dropCursor,
   EditorView,
   highlightActiveLine,
+  highlightActiveLineGutter,
+  lineNumbers,
   highlightSpecialChars,
   keymap,
   rectangularSelection,
@@ -103,11 +106,21 @@ export const editorTheme = EditorView.theme({
     caretColor: 'var(--cursor)'
   },
   '.cm-line': { padding: '0 2px' },
+  // A quiet line reference in source, not a strip of numbers beside prose.
+  // CM owns gutter measurements so wrapped lines and zoom stay in register.
+  '.cm-gutters': {
+    borderRight: '1px solid var(--separator)', backgroundColor: 'var(--bg-primary)',
+    color: 'var(--text-secondary)', fontFamily: 'var(--font-code)', fontVariantNumeric: 'tabular-nums'
+  },
+  '.cm-lineNumbers .cm-gutterElement': { padding: '0 8px', fontSize: '0.8em' },
+  '.cm-activeLineGutter': { color: 'var(--text-primary)', backgroundColor: 'var(--bg-hover)', fontWeight: '600' },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--cursor)', borderLeftWidth: '2px', marginLeft: '-1px' },
   '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection':
     { backgroundColor: 'var(--selection)' },
   '.cm-selectionMatch': { backgroundColor: 'var(--accent-soft)' },
   '.cm-activeLine': { backgroundColor: 'var(--line-highlight)' },
+  '.cm-activeLine:has(.cm-lp-image img)': { backgroundColor: 'transparent' },
+  '.cm-activeLine .cm-lp-image:not(.cm-lp-image-resizing) img': { outline: '1px solid var(--focus-ring)' },
   '.cm-searchMatch': { backgroundColor: 'var(--search-match)', borderRadius: '2px' },
   '.cm-searchMatch.cm-searchMatch-selected': { backgroundColor: 'var(--search-match-current)', boxShadow: '0 0 0 1px var(--warning)' },
   '.cm-specialChar': { color: 'var(--danger)' },
@@ -131,7 +144,14 @@ export const editorTheme = EditorView.theme({
     fontSize: '13px',
     fontFamily: 'var(--font-ui)'
   },
-  '.cm-panel.cm-search label': { display: 'inline-flex', alignItems: 'center', gap: '4px', color: 'var(--text-secondary)' },
+  '.cm-panel.cm-search label': {
+    display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '2px 4px', whiteSpace: 'nowrap',
+    borderRadius: '4px', color: 'var(--text-secondary)'
+  },
+  '.cm-panel.cm-search label:has(:checked)': { backgroundColor: 'var(--bg-hover)', color: 'var(--text-primary)' },
+  '.cm-panel.cm-search button:focus-visible, .cm-panel.cm-search label:has(:focus-visible)': {
+    outline: '2px solid var(--focus-ring)', outlineOffset: '-2px'
+  },
   '.cm-panel.cm-search input[type=checkbox]': { accentColor: 'var(--accent)' },
   '.cm-panel.cm-search [name=close]': {
     top: '8px',
@@ -172,7 +192,9 @@ export const editorTheme = EditorView.theme({
   '.cm-tooltip.cm-tooltip-autocomplete': { padding: '4px', fontFamily: 'var(--font-code)' },
   '.cm-tooltip.cm-tooltip-autocomplete > ul': { maxHeight: '16em', fontFamily: 'inherit' },
   '.cm-tooltip.cm-tooltip-autocomplete > ul > li': { padding: '3px 8px', borderRadius: '5px', lineHeight: '1.5' },
-  '.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]': { color: 'var(--text-on-accent, #fff)', backgroundColor: 'var(--accent)' },
+  '.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]': {
+    color: 'var(--text-primary)', backgroundColor: 'var(--accent-soft)', boxShadow: 'inset 2px 0 0 var(--accent)'
+  },
   '.cm-completionDetail': { marginLeft: '1.2em', fontStyle: 'normal', fontFamily: 'var(--font-ui)', fontSize: '0.88em', opacity: '0.75' },
   '.cm-completionMatchedText': { textDecoration: 'none', fontWeight: '700' },
   '&.is-code .cm-content': { fontFamily: 'var(--font-code)', fontSize: '0.9em', lineHeight: '1.6' }
@@ -218,7 +240,7 @@ function sharedExtensions(hooks: EditorHooks): Shared {
       indentOnInput(),
       EditorView.lineWrapping,
       syntaxHighlighting(highlightStyle),
-      search({ top: true }),
+      search({ top: true, literal: true, createPanel: documentFindPanel }),
       editorPhrases,
       highlightSelectionMatches(),
       keymap.of([...hooks.keymap, ...searchKeymap, ...historyKeymap, indentWithTab, ...defaultKeymap]),
@@ -255,9 +277,11 @@ function sharedExtensions(hooks: EditorHooks): Shared {
   return shared
 }
 
+const sourceLayout: Extension = [lineNumbers(), highlightActiveLineGutter()]
+
 /** What a document mode adds: live preview, rendered tables, read-only. */
 export function modeExtension(hooks: EditorHooks, isMarkdown: boolean, mode: DocumentMode): Extension {
-  if (!isMarkdown || mode === 'source') return []
+  if (!isMarkdown || mode === 'source') return sourceLayout
   return sharedExtensions(hooks)[mode]
 }
 

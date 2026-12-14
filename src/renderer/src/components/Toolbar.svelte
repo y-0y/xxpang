@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import { DOCUMENT_MODES, type DocumentMode } from '../../../shared/settings'
   import { shortcutHint } from '../lib/shortcut-hints'
   import type { MenuEntry } from '../state/ui.svelte'
@@ -8,11 +8,12 @@
   import { formatKeySpec } from '../lib/keys'
   import { basename, dirname } from '../lib/paths'
   import { tooltip } from '../lib/tooltip'
-  import { pageScroll, stripEdges, type StripEdges } from '../lib/tab-strip'
+  import { hiddenTabCount, pageScroll, stripEdges, wheelTarget, type StripEdges } from '../lib/tab-strip'
   import { tabContextMenu, toggleAppearance } from '../state/actions'
   import { ui } from '../state/ui.svelte'
   import { app } from '../state/app.svelte'
   import { runCommandById } from '../state/commands'
+  import { canExcerptMarkdown } from '../state/pdf-excerpt'
   import { tabs, type ViewerInfo } from '../state/tabs.svelte'
   import { workspace } from '../state/workspace.svelte'
   import Icon, { type IconName } from './Icon.svelte'
@@ -79,6 +80,7 @@
   // A compact toolbar replaces the scrolling strip and mode group before they squeeze the title.
   const compact = $derived(toolbarRoom > 0 && toolbarRoom - (showTitleControls ? 64 : 0) < 440)
   const collapsed = $derived(compact || (stacked && tabs.list.length > 1))
+  const smallSet = $derived(!collapsed && tabs.list.length > 0 && tabs.list.length <= 4)
   const titleOpensMenu = $derived(collapsed && tabs.list.length > 1)
 
   /** Folder hint for tabs whose file names collide. */
@@ -92,8 +94,18 @@
     return out
   })
 
-  function onWheel(event: WheelEvent) {
-    if (strip && Math.abs(event.deltaY) > Math.abs(event.deltaX)) strip.scrollLeft += event.deltaY
+  // A non-passive listener is needed only on this strip. Let zoom, horizontal
+  // trackpads and wheels over the ends keep their native behaviour.
+  function stripWheel(node: HTMLElement) {
+    function wheel(event: WheelEvent) {
+      if (collapsed) return
+      const left = wheelTarget(node.scrollLeft, node.clientWidth, node.scrollWidth, event)
+      if (left === null) return
+      if (event.cancelable) event.preventDefault()
+      node.scrollLeft = left
+    }
+    node.addEventListener('wheel', wheel, { passive: false })
+    return { destroy: () => node.removeEventListener('wheel', wheel) }
   }
 
   // ── Crowded strip: arrows, hover scrollbar and an all-tabs menu ─────────
@@ -115,11 +127,13 @@
     if (edges.overflow !== overflow || edges.atStart !== scrollEdges.atStart || edges.atEnd !== scrollEdges.atEnd) {
       edges = { ...scrollEdges, overflow }
     }
+    if (!overflow) {
+      if (hidden) hidden = 0
+      return
+    }
     const box = strip.getBoundingClientRect()
-    const nextHidden = [...strip.querySelectorAll<HTMLElement>('.tab')].filter((tab) => {
-      const r = tab.getBoundingClientRect()
-      return r.left < box.left - 1 || r.right > box.right + 1
-    }).length
+    const row = strip.children
+    const nextHidden = hiddenTabCount(row.length, box.left, box.right, i => row[i].getBoundingClientRect())
     if (nextHidden !== hidden) hidden = nextHidden
   }
 
@@ -155,25 +169,50 @@
     }
   })
 
-  $effect(() => {
-    void tabs.list.length
-    requestAnimationFrame(measure)
-  })
-
   function revealSelectedTab() {
-    strip?.querySelector<HTMLElement>('.tab.selected')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    if (!strip || collapsed) return
+    const target = strip.querySelector<HTMLElement>('.tab.selected')
+    if (!target) return
+    // Only the tab strip should move; scrollIntoView can move outer panes too.
+    const viewport = strip.getBoundingClientRect(), box = target.getBoundingClientRect()
+    if (box.left < viewport.left) strip.scrollLeft += box.left - viewport.left
+    else if (box.right > viewport.right) strip.scrollLeft += box.right - viewport.right
   }
 
   $effect(() => {
     const id = tabs.activeId
     const pointerSelection = id === clickedTab
     clickedTab = null
-    if (id && !collapsed && !pointerSelection) requestAnimationFrame(revealSelectedTab)
+    if (id && !collapsed && !pointerSelection) {
+      const frame = requestAnimationFrame(revealSelectedTab)
+      return () => cancelAnimationFrame(frame)
+    }
   })
 
   function scrollPage(dir: 1 | -1) {
     if (!strip) return
-    strip.scrollTo({ left: pageScroll(strip.scrollLeft, strip.clientWidth, strip.scrollWidth, dir), behavior: 'smooth' })
+    strip.scrollLeft = pageScroll(strip.scrollLeft, strip.clientWidth, strip.scrollWidth, dir)
+  }
+
+  // Real roving focus, scoped to the originating control group. Never intercept
+  // editor shortcuts or Tab navigation out of the title bar.
+  function navigateGroup(event: KeyboardEvent) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    const el = event.currentTarget as HTMLButtonElement
+    const role = el.getAttribute('role')
+    if (role !== 'radio' && role !== 'tab') return
+    const group = el.closest(role === 'radio' ? '[role=radiogroup]' : '[role=tablist]')
+    if (!group) return
+    const items = Array.from(group.querySelectorAll<HTMLButtonElement>(`button[role="${role}"]`))
+    const i = items.indexOf(el)
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+      : event.key === 'ArrowLeft' ? (i + items.length - 1) % items.length
+      : event.key === 'ArrowRight' ? (i + 1) % items.length : -1
+    if (next < 0) return
+    event.preventDefault()
+    event.stopPropagation()
+    items[next].click()
+    items[next].focus({ preventScroll: true })
   }
 
   function tabIcon(viewer?: ViewerInfo | null): IconName {
@@ -246,7 +285,7 @@
 
   /** Everything not on the toolbar, so no feature depends on a remembered shortcut. */
   function openMoreMenu(event: MouseEvent) {
-    const item = (label: string, id: string, hint?: string): MenuEntry => ({ label, hint: shortcutHint(id) ?? hint, run: () => runCommandById(id) })
+    const item = (label: string, id: string, hint?: string) => ({ label, hint: shortcutHint(id) ?? hint, run: () => runCommandById(id) })
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
     const foldedActions: MenuEntry[] = []
     if ((compact || fold >= 2) && hasEditor) {
@@ -264,8 +303,24 @@
       item('清单', 'format.checklist'),
       'separator'
     ] : []
+    const readingTools: MenuEntry[] = hasEditor ? [
+      item('本篇查找…', 'edit.find'),
+      ...(isMarkdown ? [item('跳转到本文标题…', 'document.jumpHeading')] : []),
+      'separator'
+    ] : []
+    // Keep research actions discoverable without making the titlebar wider.
+    const research: MenuEntry[] = [
+      { ...item('从模板新建笔记…', 'file.fromTemplate'), icon: 'compose' },
+      ...(canExcerptMarkdown()
+        ? [{ ...item('摘录选区到笔记…', 'document.excerptSelection'), icon: 'quote' as const }] : []),
+      ...(isMarkdown && app.settings.pluginDocumentTasks
+        ? [{ ...item('本文待办…', 'document.tasks'), icon: 'checklist' as const }] : []),
+      'separator'
+    ]
     menuBelow(event, [
       ...foldedActions,
+      ...readingTools,
+      ...research,
       ...writing,
       item(app.outlineVisible ? '隐藏大纲' : '显示大纲', 'view.outline'),
       item(app.sidebarVisible ? '隐藏侧边栏' : '显示侧边栏', 'view.sidebar'),
@@ -391,11 +446,11 @@
     void hasEditorTabs
     void collapsed
     groupWidths.fill(0)
-    void fit(true)
+    untrack(() => { void fit(true) })
   })
 </script>
 
-<header class="toolbar" class:caption-buttons={!app.isMac} class:fold-1={fold >= 1} class:fold-2={fold >= 2} class:fold-3={fold >= 3} class:compact class:collapsed bind:this={header}>
+<header class="toolbar" class:caption-buttons={!app.isMac} class:windows={app.info.platform === 'win32'} class:fold-1={fold >= 1} class:fold-2={fold >= 2} class:fold-3={fold >= 3} class:compact class:collapsed bind:this={header}>
   {#if showTitleControls}
     <TitleControls />
   {/if}
@@ -405,7 +460,7 @@
       <Icon name="chevron-left" size={14} />
     </button>
   {/if}
-  <div class="tabs" class:drop-ready={app.tabDropZones} class:overflowing={showOverflow} class:fade-start={showOverflow && !edges.atStart} class:fade-end={showOverflow && !edges.atEnd} role={collapsed ? 'group' : 'tablist'} aria-label="标签页" tabindex="-1" bind:this={strip} onwheel={onWheel} onscroll={measure} ondragover={overTabStrip} ondrop={dropOnTabStrip}>
+  <div class="tabs" class:small-set={smallSet} class:drop-ready={app.tabDropZones} class:overflowing={showOverflow} class:fade-start={showOverflow && !edges.atStart} class:fade-end={showOverflow && !edges.atEnd} role={collapsed ? 'group' : 'tablist'} aria-label="标签页" tabindex="-1" bind:this={strip} use:stripWheel onscroll={() => scheduleResize(false)} ondragover={overTabStrip} ondrop={dropOnTabStrip}>
     {#each tabs.list as tab (tab.id)}
       {@const selected = tab.id === tabs.activeId}
       <div
@@ -420,11 +475,18 @@
           ui.showMenu(event.clientX, event.clientY, tabContextMenu(tab.id))
         }}
       >
+        {#if smallSet}
+          <!-- Measure the selected type weight even in the background: activating a
+               tab must not move its neighbour or put Close under the pointer. -->
+          <span class="tab-measure" aria-hidden="true">{tab.title}{details.has(tab.id) ? ' — ' + details.get(tab.id) : ''}</span>
+        {/if}
         <button
           class="tab-main"
           role={collapsed ? 'button' : 'tab'}
           aria-selected={collapsed ? undefined : selected}
           aria-haspopup={titleOpensMenu && selected ? 'menu' : undefined}
+          tabindex={collapsed || selected ? 0 : -1}
+          onkeydown={navigateGroup}
           draggable={tab.markdown}
           ondragstart={(event) => { if (tab.markdown) startTabDrag(event, tab.id) }}
           ondragend={endTabDrag}
@@ -520,6 +582,8 @@
               class:on={active.mode === option}
               role="radio"
               aria-checked={active.mode === option}
+              tabindex={active.mode === option ? 0 : -1}
+              onkeydown={navigateGroup}
               aria-label={info.label}
               use:tooltip={{ text: info.hint, keys: keys('Mod-Shift-m') }}
               onclick={() => tabs.setMode(active.id, option)}
@@ -588,7 +652,7 @@
       class="tool more"
       aria-label="更多"
       aria-haspopup="menu"
-      use:tooltip={{ text: '更多：排版、视图、设置和所有命令' }}
+      use:tooltip={{ text: '更多：查找、笔记工具、排版和设置' }}
       onclick={openMoreMenu}
     >
       <Icon name="more" size={17} />
@@ -605,6 +669,7 @@
     padding-right: 10px;
     background: var(--bg-toolbar);
     border-bottom: 1px solid var(--separator);
+    container: toolbar / inline-size;
     contain: layout style;
     user-select: none;
     -webkit-app-region: drag;
@@ -627,8 +692,14 @@
    * 8px. The titlebar-area variables give their real width in CSS pixels,
    * which shrinks as the interface scale zooms the page.
    */
-  .toolbar.caption-buttons {
+  .toolbar.caption-buttons:not(.windows) {
     padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px)) + 8px);
+  }
+
+  /* Keep the draggable rectangle clear of the Windows caption buttons. */
+  .toolbar.windows {
+    margin-right: var(--caption-width);
+    padding-right: 8px;
   }
 
   .tabs {
@@ -641,8 +712,30 @@
     height: 100%;
     padding: var(--tab-scrollbar-height) 0 0 8px;
     overflow-x: auto;
+    overflow-y: hidden;
   }
 
+  /* Give short filenames their own footprint and a longer filename the room
+     it needs. Cap very long names. Crowded strips keep fixed page-like steps. */
+  .tabs.small-set .tab {
+    flex: 0 1 auto;
+    min-width: 92px;
+    max-width: 312px;
+  }
+
+  .tab-measure {
+    visibility: hidden;
+    pointer-events: none;
+    white-space: nowrap;
+    overflow: hidden;
+    padding-inline: 12px 28px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .tab:has(.tab-icon) .tab-measure { padding-inline-start: 34px; }
+
+  .small-set .tab-main { position: absolute; inset: 0; width: 100%; }
   .tabs::-webkit-scrollbar {
     height: var(--tab-scrollbar-height);
   }
@@ -724,7 +817,7 @@
 
   .drag-space {
     flex: 1;
-    min-width: 16px;
+    min-width: 24px;
     height: 100%;
     -webkit-app-region: drag;
   }
@@ -755,8 +848,11 @@
 
   .tab.selected {
     color: var(--text-primary);
-    background: var(--bg-active);
+    background: var(--bg-primary);
+    box-shadow: inset 0 0 0 1px var(--border-control), 0 1px 2px color-mix(in srgb, var(--text-primary) 7%, transparent);
   }
+
+  .tab.selected .tab-icon { color: var(--text-accent); }
 
   /* A hairline between two plain tabs, so each title reads as its own tab. */
   .tab + .tab::after {
@@ -913,7 +1009,8 @@
   .modes {
     padding: 2px;
     border-radius: 8px;
-    background: var(--bg-hover);
+    background: color-mix(in srgb, var(--bg-hover) 75%, var(--bg-toolbar));
+    box-shadow: inset 0 0 0 1px var(--separator);
   }
 
   .tool.segment {
@@ -931,9 +1028,15 @@
     color: var(--text-primary);
     font-weight: 600;
     background: var(--bg-primary);
-    box-shadow: 0 1px 2px color-mix(in srgb, #000 14%, transparent);
+    box-shadow: inset 0 0 0 1px var(--separator);
   }
 
+  .tool.segment.on :global(svg) { color: var(--text-accent); }
+  .tools .group + .group { position: relative; }
+  .tools .group:not(.modes, .unavailable) + .group:not(.modes, .unavailable)::before {
+    content: ''; position: absolute; left: -4px; height: 12px;
+    border-left: 1px solid var(--separator); pointer-events: none;
+  }
   .tool.format {
     display: flex;
     gap: 1px;
@@ -1004,7 +1107,7 @@
   }
 
   /* At high interface zoom, reserve the remaining title bar for the file name. */
-  @media (max-width: 340px) {
+  @media (max-width: 460px) {
     .compact .tabs {
       padding-left: 2px;
     }
@@ -1023,7 +1126,7 @@
     }
 
     .compact .tabs:has(.selected) ~ .drag-space {
-      flex-basis: 4px;
+      flex-basis: 12px;
     }
   }
 
@@ -1034,7 +1137,7 @@
     height: 26px;
     padding: 0;
     border: none;
-    border-radius: 6px;
+    border-radius: 7px;
     color: var(--text-secondary);
     background: transparent;
     transition:
@@ -1057,6 +1160,12 @@
 
   .tool:disabled {
     opacity: 0.35;
+  }
+
+  .toolbar button:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+    border-radius: 6px;
   }
 
   .format .aa {

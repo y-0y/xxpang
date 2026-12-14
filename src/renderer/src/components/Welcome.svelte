@@ -6,14 +6,17 @@
   import { runCommandById } from '../state/commands'
   import { workspace } from '../state/workspace.svelte'
   import Icon, { type IconName } from './Icon.svelte'
+  import TreeGlyph from './TreeGlyph.svelte'
+  import type { FileMark } from '../lib/tree-glyph'
 
-  const TILES: { id: string; title: string; detail: string; icon: IconName }[] = [
-    { id: 'file.new', title: '新建笔记', detail: '空白的 Markdown 文档', icon: 'file-plus' },
-    { id: 'file.open', title: '打开文件', detail: 'Markdown、文本或 PDF', icon: 'file' },
-    { id: 'file.openFolder', title: '打开文件夹', detail: '在侧栏浏览整个笔记库', icon: 'folder' }
+  const TILES: { id: string; title: string; detail: string; mark: FileMark | 'folder' }[] = [
+    { id: 'file.new', title: '新建笔记', detail: '空白的 Markdown 文档', mark: 'markdown' },
+    { id: 'file.open', title: '打开文件', detail: 'Markdown、文本或 PDF', mark: 'file' },
+    { id: 'file.openFolder', title: '打开文件夹', detail: '在侧栏浏览整个笔记库', mark: 'folder' }
   ]
 
   const SHORTCUTS: { id: string; title: string; icon: IconName }[] = [
+    { id: 'file.fromTemplate', title: '从模板新建笔记…', icon: 'book' },
     { id: 'workspace.quickOpen', title: '快速打开', icon: 'search' },
     { id: 'view.palette', title: '命令面板', icon: 'command' },
     { id: 'app.settings', title: '设置', icon: 'gear' }
@@ -34,32 +37,33 @@
 
 <section class="welcome">
   <div class="inner">
-    <div class="hero">
-      <span class="halo"></span>
-      <img class="icon" src={appIcon} alt="" width="104" height="104" draggable="false" />
-    </div>
+    <header class="masthead">
+      <img class="icon" src={appIcon} alt="" width="44" height="44" draggable="false" />
+      <span>xxpang <i>/</i> 写作台</span>
+    </header>
     <h1>{greeting}，写点什么吧</h1>
-    <p class="tagline">xxpang · 安静的本地 Markdown 笔记</p>
+    <p class="tagline">从一篇新笔记开始，或打开已有文档继续写作。</p>
 
     <div class="tiles">
       {#each TILES as tile (tile.id)}
         {@const keys = shortcutHint(tile.id)}
         <button class="tile" class:primary={tile.id === 'file.new'} onclick={() => runCommandById(tile.id)}>
           <span class="tile-head">
-            <span class="tile-icon"><Icon name={tile.icon} size={20} /></span>
+            <span class="tile-icon"><TreeGlyph mark={tile.mark} /></span>
             {#if keys}<kbd>{keys}</kbd>{/if}
           </span>
           <span class="tile-text">
             <span class="tile-title">{tile.title}</span>
             <span class="tile-detail">{tile.detail}</span>
           </span>
+          <span class="action-arrow"><Icon name="chevron" size={14} /></span>
         </button>
       {/each}
     </div>
 
     {#if lastFolder}
       <button class="continue-workspace" title={lastFolder} onclick={() => void openFolder(lastFolder)}>
-        <span class="tile-icon"><Icon name="folder" size={18} /></span>
+        <span class="tile-icon"><TreeGlyph mark="folder" open /></span>
         <span class="continue-text">
           <span class="continue-label">继续上次的文件夹</span>
           <span class="continue-name">{basename(lastFolder)}</span>
@@ -68,6 +72,18 @@
       </button>
     {/if}
 
+    {#if recent.length}
+      <div class="recent">
+        <div class="recent-title">最近的文件夹</div>
+        {#each recent as path (path)}
+          <button class="recent-row" title={path} onclick={() => void openFolder(path)}>
+            <TreeGlyph mark="folder" />
+            <span class="recent-name">{basename(path)}</span>
+            <span class="recent-path">{path}</span>
+          </button>
+        {/each}
+      </div>
+    {/if}
     <div class="shortcuts">
       {#each SHORTCUTS as action (action.id)}
         {@const keys = shortcutHint(action.id)}
@@ -79,422 +95,90 @@
       {/each}
     </div>
 
-    {#if recent.length}
-      <div class="recent">
-        <div class="recent-title">最近的文件夹</div>
-        {#each recent as path (path)}
-          <button class="recent-row" title={path} onclick={() => void openFolder(path)}>
-            <Icon name="folder" size={18} />
-            <span class="recent-name">{basename(path)}</span>
-            <span class="recent-path">{path}</span>
-          </button>
-        {/each}
-      </div>
-    {/if}
   </div>
 </section>
 
 <style>
   .welcome {
-    position: absolute;
-    inset: 0;
+    position: absolute; inset: 0;
     container: welcome / inline-size;
-    display: flex;
-    overflow-y: auto;
-    background: var(--bg-primary);
+    display: flex; overflow: auto; background: var(--bg-primary);
     user-select: none;
   }
-
   .inner {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    flex: none;
-    width: min(780px, calc(100% - 36px));
-    margin: auto;
-    padding: 40px 0;
+    width: min(760px, calc(100% - 48px)); min-width: 0;
+    margin: auto; padding-block: clamp(20px, 5vh, 60px);
   }
-
-  .hero {
-    position: relative;
-    display: grid;
-    place-items: center;
-    width: 160px;
-    height: 160px;
+  .masthead { display: flex; align-items: center; gap: 10px; font-weight: 600; color: var(--text-secondary); }
+  .masthead i { margin-inline: 4px; color: var(--text-tertiary); font-style: normal; font-weight: 400; }
+  .icon { width: 36px; height: 36px; border-radius: 9px; }
+  h1 { margin: 22px 0 6px; color: var(--text-bright); font-size: clamp(24px, 4.5cqw, 38px); line-height: 1.3; letter-spacing: -.025em; text-wrap: balance; }
+  .tagline { margin: 0 0 25px; color: var(--text-secondary); line-height: 1.6; }
+  .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .tile, .continue-workspace {
+    min-width: 0; border: 1px solid var(--separator); border-radius: 11px;
+    background: var(--paper-control);
+    text-align: left; color: var(--text-primary);
+    transition: background-color var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease);
   }
+  .tile { position: relative; display: grid; align-content: start; gap: 17px; padding: 13px; }
+  .tile-text { padding-inline-end: 14px; }
+  .action-arrow { position: absolute; inset: auto 12px 15px auto; color: var(--text-secondary); }
+  .tile:hover .action-arrow, .tile:focus-visible .action-arrow { color: var(--text-accent); }
 
-  /* A soft accent halo behind the app icon. */
-  .halo {
-    position: absolute;
-    inset: 0;
-    border-radius: 50%;
-    background: radial-gradient(circle, color-mix(in srgb, var(--accent) 26%, transparent) 0%, transparent 68%);
-  }
-
-  .icon {
-    position: relative;
-    border-radius: 24px;
-    box-shadow:
-      0 10px 24px -8px color-mix(in srgb, var(--accent) 55%, rgba(0, 0, 0, 0.4)),
-      0 0 0 1px rgba(255, 255, 255, 0.4);
-  }
-
-  h1 {
-    margin: 8px 0 0;
-    font-size: 30px;
-    font-weight: 700;
-    letter-spacing: 0.01em;
-    text-align: center;
-    text-wrap: balance;
-    color: var(--text-bright);
-  }
-
-  .tagline {
-    margin: 8px 0 34px;
-    font-size: 15px;
-    text-align: center;
-    color: var(--text-tertiary);
-  }
-
-  .tiles {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 12px;
-    width: 100%;
-  }
-
-  .tile {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 12px;
-    min-width: 0;
-    padding: 16px;
-    border: none;
-    border-radius: 14px;
-    text-align: left;
-    background: color-mix(in srgb, var(--bg-elevated) 70%, transparent);
-    box-shadow:
-      inset 0 0 0 1px color-mix(in srgb, var(--accent) 12%, var(--separator)),
-      0 1px 2px rgba(0, 0, 0, 0.04);
-    cursor: default;
-    transition:
-      transform var(--duration-fast) var(--ease),
-      box-shadow var(--duration-fast) var(--ease),
-      background-color var(--duration-fast) var(--ease);
-  }
-
-  .tile-head {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 8px;
-  }
-
-  .tile:hover {
-    background: var(--bg-elevated);
-    box-shadow:
-      inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent),
-      0 6px 16px -8px color-mix(in srgb, var(--accent) 50%, transparent);
-    transform: translateY(-1px);
-  }
-
-  .tile:active {
-    transform: translateY(0);
-  }
-
-  .tile.primary {
-    background: color-mix(in srgb, var(--accent) 8%, var(--bg-elevated));
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent);
-  }
-
-  .tile.primary:hover {
-    background: color-mix(in srgb, var(--accent) 13%, var(--bg-elevated));
-  }
-
-  .tile-icon {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 38px;
-    height: 38px;
-    border-radius: 10px;
-    color: var(--text-accent);
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
-  }
-
-  .tile-text {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    flex: 1;
-    min-width: 0;
-  }
-
-  .tile-title {
-    font-size: 15px;
-    font-weight: 600;
-    color: var(--text-primary);
-  }
-
-  .tile-detail {
-    font-size: 12.5px;
-    line-height: 1.45;
-    color: var(--text-secondary);
-  }
-
+  .tile.primary { background: color-mix(in srgb, var(--accent) 6%, var(--bg-elevated)); border-color: color-mix(in srgb, var(--accent) 34%, var(--separator)); }
+  .tile:hover, .continue-workspace:hover { background: var(--bg-hover); border-color: color-mix(in srgb, var(--accent) 45%, var(--separator)); }
+  .tile-head, .continue-workspace, .shortcut, .recent-row { display: flex; align-items: center; gap: 10px; }
+  .tile-head { justify-content: space-between; }
+  .tile-icon { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; color: var(--text-accent); background: var(--paper-well); border: 1px solid var(--paper-control-edge); }
+  .tile-text, .continue-text { display: grid; min-width: 0; gap: 4px; }
+  .tile-title, .continue-name { font-weight: 600; font-size: 15px; }
+  .tile-detail, .continue-label, .recent-title { font-size: 12px; line-height: 1.45; color: var(--text-secondary); }
   kbd {
-    flex: none;
-    padding: 2px 6px;
-    border-radius: 5px;
-    font-size: 11px;
-    background: var(--bg-hover);
+    flex: none; padding: 1px 5px; border: 1px solid var(--paper-control-edge);
+    border-radius: 5px; background: var(--paper-control);
+    color: var(--text-secondary); font: inherit; font-size: 10.5px;
   }
-
-  .continue-workspace {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    width: 100%;
-    min-height: 52px;
-    margin-top: 10px;
-    padding: 8px 14px;
-    border: 1px solid var(--separator);
-    border-radius: 11px;
-    text-align: left;
-    color: var(--text-secondary);
-    background: var(--bg-hover);
+  .continue-workspace { width: 100%; margin-top: 12px; padding: 10px 14px; }
+  .continue-text { flex: 1; }
+  .continue-name, .recent-name, .recent-path { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .recent { margin-top: 20px; }
+  .recent-title { margin: 0 8px 4px; font-weight: 600; }
+  .recent-row, .shortcut { min-width: 0; border: 0; border-radius: 6px; color: var(--text-secondary); background: transparent; }
+  .recent-row:hover, .shortcut:hover { background: var(--bg-hover); color: var(--text-primary); }
+  .recent-row { width: 100%; padding: 8px; text-align: left; }
+  .recent-row :global(svg) { flex: none; }
+  .recent-name { max-width: 64%; color: var(--text-primary); }
+  .recent-path { flex: 1; font-size: 12px; }
+  .shortcuts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 20px; padding-top: 9px; border-top: 1px solid var(--separator); }
+  .shortcut { min-height: 30px; padding-inline: 8px; gap: 6px; }
+  .welcome button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+  @container welcome (max-width: 600px) {
+    .inner { width: calc(100% - 28px); }
+    .tiles { grid-template-columns: 1fr; gap: 7px; }
+    .tile { display: flex; align-items: center; gap: 10px; padding: 9px 12px; }
+    .tile-head { display: contents; }
+    .tile-head kbd { order: 2; }
+    .tile-text { flex: 1; gap: 0; padding-inline-end: 0; }
+    .action-arrow { display: none; }
+    h1 { margin-top: 12px; }
+    .tagline { margin-bottom: 15px; }
   }
-
-  .continue-workspace:hover {
-    background: var(--bg-active);
-  }
-
-  .continue-workspace .tile-icon {
-    width: 32px;
-    height: 32px;
-    border-radius: 8px;
-  }
-
-  .continue-text {
-    display: flex;
-    flex: 1;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 2px 12px;
-    min-width: 0;
-  }
-
-  .continue-label {
-    font-size: 12px;
-  }
-
-  .continue-name {
-    min-width: 0;
-    overflow: hidden;
-    color: var(--text-primary);
-    font-size: 14px;
-    font-weight: 600;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-
-  .shortcuts {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 4px 8px;
-    width: 100%;
-    margin-top: 14px;
-  }
-
-  .shortcut {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 30px;
-    padding: 0 8px;
-    border: none;
-    border-radius: 7px;
-    color: var(--text-secondary);
-    background: transparent;
-  }
-
-  .shortcut:hover {
-    color: var(--text-primary);
-    background: var(--bg-hover);
-  }
-
-  .recent {
-    width: 100%;
-    margin-top: 20px;
-  }
-
-  .recent-title {
-    margin: 0 4px 8px;
-    font-size: 13px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    color: var(--text-tertiary);
-  }
-
-  .recent-row {
-    display: flex;
-    align-items: center;
-    gap: 11px;
-    width: 100%;
-    height: 40px;
-    padding: 0 12px;
-    border: none;
-    border-radius: 9px;
-    text-align: left;
-    font-size: 14.5px;
-    color: var(--text-accent);
-    background: transparent;
-    cursor: default;
-  }
-
-  .recent-row:hover {
-    background: var(--bg-hover);
-  }
-
-  .recent-name {
-    flex: 0 1 auto;
-    min-width: 0;
-    max-width: 65%;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    font-weight: 500;
-    color: var(--text-primary);
-  }
-
-  .recent-path {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    font-size: 13px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: var(--text-tertiary);
-  }
-
-  @container welcome (max-width: 680px) {
-    .inner {
-      padding: 20px 0;
-    }
-
-    .hero {
-      width: 108px;
-      height: 108px;
-    }
-
-    .icon {
-      width: 76px;
-      height: 76px;
-      border-radius: 18px;
-    }
-
-    h1 {
-      font-size: 24px;
-    }
-
-    .tagline {
-      margin-bottom: 18px;
-      font-size: 13px;
-    }
-
-    .tiles {
-      grid-template-columns: 1fr;
-      gap: 8px;
-    }
-
-    .tile {
-      flex-direction: row;
-      align-items: center;
-      gap: 10px;
-      padding: 10px 12px;
-    }
-
-    .tile-head {
-      display: contents;
-    }
-
-    .tile-head kbd {
-      order: 2;
-    }
-
-    .tile-text {
-      order: 1;
-    }
-
-    .tile-detail {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .tile-icon {
-      width: 34px;
-      height: 34px;
-      border-radius: 8px;
-    }
-
-    .continue-text {
-      display: block;
-    }
-
-    .continue-label,
-    .continue-name {
-      display: block;
+  /* Minimum window at enlarged UI scale: keep all four entry points visible
+     above the fold, while leaving recent folders and shortcuts scrollable. */
+  @media (max-height: 510px) {
+    @container welcome (max-width: 600px) {
+      .inner { padding-block: 10px; }
+      .icon { width: 25px; height: 25px; }
+      h1 { margin: 6px 0 2px; font-size: 23px; }
+      .tagline { margin-bottom: 8px; font-size: 12px; }
+      .tile { padding-block: 6px; }
+      .tile-detail { font-size: 11px; }
+      .continue-workspace { margin-top: 7px; padding-block: 6px; }
     }
   }
-
-  @container welcome (max-width: 300px) {
-    kbd {
-      display: none;
-    }
-  }
-
-  @media (max-height: 480px) {
-    @container welcome (max-width: 680px) {
-      .inner {
-        padding: 12px 0;
-      }
-
-      .hero {
-        width: 78px;
-        height: 78px;
-      }
-
-      .icon {
-        width: 64px;
-        height: 64px;
-        border-radius: 16px;
-      }
-
-      h1 {
-        margin-top: 4px;
-        font-size: 22px;
-      }
-
-      .tagline {
-        margin: 4px 0 12px;
-      }
-
-      .tiles {
-        gap: 6px;
-      }
-
-      .tile {
-        padding: 7px 10px;
-      }
-
-      .continue-workspace {
-        min-height: 46px;
-        margin-top: 8px;
-        padding: 5px 10px;
-      }
-    }
+  @container welcome (max-width: 275px) {
+    kbd { display: none; }
+    .inner { width: calc(100% - 16px); }
   }
 </style>

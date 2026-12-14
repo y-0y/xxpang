@@ -6,6 +6,8 @@
   import { openLink } from '../state/actions'
   import { tabs, type TabMeta } from '../state/tabs.svelte'
   import { ui } from '../state/ui.svelte'
+  import '../styles/viewer-controls.css'
+  import TreeGlyph from './TreeGlyph.svelte'
   import Icon from './Icon.svelte'
 
   /**
@@ -20,21 +22,42 @@
   let revision = $state(0)
   let failure = $state<string | null>(null)
   let loaded = $state(false)
-  /** Was this tab hidden since the last load? Then reload on return. */
+  // Keep the live page (scroll, form input and slides) when merely switching
+  // tabs. Refresh explicitly for linked resources, or automatically for a
+  // changed source document.
+  let lastFile: { mtimeMs: number; size: number } | null = null
+  let opening = false
+  let loadTicket = 0
   let wasHidden = false
 
   const src = $derived(base ? `${base}?v=${revision}` : null)
 
-  async function load() {
+  async function load(checkChanges = false) {
+    // A tab activation must not cancel an explicit refresh already underway.
+    if (checkChanges && opening) return
+    const ticket = ++loadTicket
     failure = null
-    loaded = false
     try {
+      // The page may already be interactive before the iframe load event.
+      // Compare the file identity, not the completion of embedded resources.
+      if (checkChanges && lastFile && base) {
+        const stat = await call('fs:stat', path)
+        if (ticket !== loadTicket || (stat.mtimeMs === lastFile?.mtimeMs && stat.size === lastFile?.size)) return
+      }
+      opening = true
+      loaded = false
       const page = await call('html:open', path)
+      if (ticket !== loadTicket) return
+      lastFile = { mtimeMs: page.mtimeMs, size: page.size }
       base = page.url
       revision++
       if (page.title) tabs.updateViewer(tab.id, { title: page.title })
     } catch (error) {
+      if (ticket !== loadTicket) return
+      lastFile = null
       failure = (error as { code?: string })?.code === 'ENOENT' ? '找不到这个文件，它可能已被移动或删除。' : errorMessage(error)
+    } finally {
+      if (ticket === loadTicket) opening = false
     }
   }
 
@@ -116,7 +139,7 @@
     }
     if (wasHidden) {
       wasHidden = false
-      untrack(() => void load())
+      untrack(() => void load(true))
     }
   })
 
@@ -129,14 +152,14 @@
   }
 </script>
 
-<div class="html" class:hidden={!active}>
+<div class="html viewer-instruments" class:hidden={!active}>
   <div class="bar">
-    <span class="title-icon"><Icon name="html" size={15} /></span>
+    <span class="title-icon"><TreeGlyph mark="html" size={21} /></span>
     <span class="title" title={path}>{tab.title}</span>
     <span class="chip" use:tooltip={{ text: '只读显示，不会修改文件' }}>只读</span>
     <span class="chip safe" use:tooltip={{ text: '页面脚本只在此标签页内运行，不能联网，也碰不到其他文件' }}>沙箱</span>
     <span class="spacer"></span>
-    <div class="zoom-group" role="group" aria-label="缩放">
+    <div class="instrument-bank zoom-group" role="group" aria-label="缩放">
       <button class="tool" aria-label="缩小" disabled={zoom <= 0.3} use:tooltip={{ text: '缩小', keys: 'Ctrl+滚轮 / Ctrl+-' }} onclick={() => stepZoom('out')}>
         <Icon name="minus" size={15} />
       </button>
@@ -152,7 +175,7 @@
       </button>
     </div>
     <span class="bar-sep"></span>
-    <button class="tool" aria-label="刷新" use:tooltip={{ text: '刷新（重新读取文件）' }} onclick={load}>
+    <button class="tool" aria-label="刷新" use:tooltip={{ text: '刷新（重新读取文件）' }} onclick={() => void load()}>
       <Icon name="reload" size={15} />
     </button>
     <button class="tool" aria-label="在文件夹中显示" use:tooltip={{ text: '在文件夹中显示' }} onclick={reveal}>
@@ -166,8 +189,8 @@
 
   <div class="stage">
     {#if failure}
-      <div class="state error">
-        <Icon name="html" size={30} />
+      <div class="state error instrument-empty">
+        <TreeGlyph mark="html" size={38} />
         <strong>无法显示这个 HTML 文件</strong>
         <span>{failure}</span>
         <button class="btn" onclick={editSource}>以文本打开</button>
@@ -194,6 +217,7 @@
 
 <style>
   .html {
+    container: htmlview / inline-size;
     position: absolute;
     inset: 0;
     z-index: 2;
@@ -213,7 +237,7 @@
     align-items: center;
     gap: 8px;
     flex: none;
-    height: 38px;
+    height: 42px;
     padding: 0 8px 0 14px;
     border-bottom: 1px solid var(--separator);
     background: var(--bg-toolbar);
@@ -246,8 +270,9 @@
   }
 
   .chip.safe {
-    color: var(--text-accent);
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    color: var(--text-secondary);
+    background: transparent;
+    border: 1px solid var(--instrument-rule);
   }
 
   .spacer {
@@ -283,16 +308,16 @@
     border-radius: 7px;
     font-size: 12px;
     font-weight: 600;
-    color: var(--text-on-accent);
-    background: var(--accent);
-    box-shadow: var(--shadow-control);
+    color: var(--text-primary);
+    background: var(--instrument-paper);
+    border: 1px solid var(--border-control);
   }
 
   .edit:hover {
-    background: var(--accent-hover);
+    background: var(--instrument-wash);
   }
 
-  @media (max-width: 600px) {
+  @container htmlview (max-width: 600px) {
     .edit {
       padding: 0 7px;
     }
@@ -302,7 +327,7 @@
     }
   }
 
-  @media (max-width: 420px) {
+  @container htmlview (max-width: 420px) {
     .bar {
       gap: 4px;
       padding-inline: 6px;

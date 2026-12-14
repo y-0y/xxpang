@@ -785,8 +785,8 @@ function buildTables(state: EditorState, reveal: boolean, sources: ReadonlySet<n
 
 const tableTheme = EditorView.baseTheme({
   /*
-   * xxpang's own table: a soft card tinted with the theme accent, an accent
-   * header with a rule beneath it, open rows (no grid, no stripes) and a key
+   * xxpang's own table: a flat paper panel, a printed header with a thin
+   * rule beneath it, open rows (no grid, no stripes) and a key
    * first column. Mirrored in lib/export-html.ts so exports match.
    */
   '.cm-lp-table-block': { padding: '8px 0', contain: 'inline-size' },
@@ -794,11 +794,9 @@ const tableTheme = EditorView.baseTheme({
     overflowX: 'auto',
     // Wide tables scroll inside the card instead of widening the column.
     contain: 'inline-size',
-    border: '1px solid color-mix(in srgb, var(--accent) 16%, var(--border-primary))',
-    borderRadius: '12px',
+    border: '1px solid var(--border-primary)',
+    borderRadius: '7px',
     backgroundColor: 'color-mix(in srgb, var(--bg-elevated) 55%, transparent)',
-    boxShadow:
-      '0 1px 2px rgba(0, 0, 0, 0.04), 0 6px 18px -10px color-mix(in srgb, var(--accent) 45%, transparent)',
     fontFamily: 'var(--font-editor)',
     fontSize: '0.94em',
     lineHeight: '1.55',
@@ -834,9 +832,8 @@ const tableTheme = EditorView.baseTheme({
     fontWeight: '700',
     letterSpacing: '0.03em',
     color: 'var(--heading)',
-    background:
-      'linear-gradient(color-mix(in srgb, var(--accent) 13%, transparent), color-mix(in srgb, var(--accent) 7%, transparent))',
-    borderBottom: '2px solid color-mix(in srgb, var(--accent) 50%, transparent)'
+    backgroundColor: 'color-mix(in srgb, var(--accent) 6%, var(--bg-primary))',
+    borderBottom: '1px solid color-mix(in srgb, var(--accent) 18%, var(--border-primary))'
   },
   // Column dividers only in the header; the body stays open.
   '.cm-lp-table-wrap th + th': { boxShadow: 'inset 1px 0 0 color-mix(in srgb, var(--accent) 18%, transparent)' },

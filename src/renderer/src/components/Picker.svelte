@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte'
   import { fly } from 'svelte/transition'
-  import { fuzzyMatch, fuzzyMatchPath } from '../lib/fuzzy'
+  import { fuzzyMatchAliases, fuzzyMatchPath } from '../lib/fuzzy'
   import { motion } from '../lib/motion'
   import { ui, type PickerItem, type PickerRequest } from '../state/ui.svelte'
   import Icon from './Icon.svelte'
@@ -32,6 +32,10 @@
     query = ''
     index = 0
     found = []
+    loading = false
+    searching = false
+    // A slow file index must not leave keystrokes going to the editor behind it.
+    void tick().then(() => { if (ui.picker === req) input?.focus() })
     if (typeof req.items === 'function') {
       loading = true
       items = []
@@ -40,7 +44,8 @@
         if (ui.picker !== req) return
         items = loaded
       } catch (error) {
-        if (ui.picker === req) items = []
+        if (ui.picker !== req) return
+        items = []
         ui.toast(String(error instanceof Error ? error.message : error), 'error')
       } finally {
         if (ui.picker === req) loading = false
@@ -48,9 +53,9 @@
     } else {
       items = req.items
     }
+    if (ui.picker !== req) return
     if (req.initialId) index = Math.max(0, items.findIndex((item) => item.id === req.initialId))
-    await tick()
-    input?.focus()
+
   }
 
   // ── Live search (request.search): results come from the caller ─────────
@@ -77,12 +82,13 @@
           const items = await req.search!(q)
           if (token === searchToken && ui.picker === req) found = items
         } catch (error) {
-          if (token === searchToken) ui.toast(String(error instanceof Error ? error.message : error), 'error')
+          if (token === searchToken && ui.picker === req) ui.toast(String(error instanceof Error ? error.message : error), 'error')
         } finally {
-          if (token === searchToken) searching = false
+          if (token === searchToken && ui.picker === req) searching = false
         }
       }, 180)
     })
+    return () => { if (searchTimer) clearTimeout(searchTimer); ++searchToken }
   })
 
   /** Highlight ranges as the per-character indices the list draws. */
@@ -98,7 +104,7 @@
     if (!q) return items.slice(0, MAX_RESULTS).map((item) => ({ item, indices: [] }))
     const scored: (Result & { score: number })[] = []
     for (const item of items) {
-      const match = req.matchPaths ? fuzzyMatchPath(q, item.label, item.detail ?? '') : fuzzyMatch(q, item.label)
+      const match = req.matchPaths ? fuzzyMatchPath(q, item.label, item.detail ?? '') : fuzzyMatchAliases(q, item.label, item.aliases)
       if (match) scored.push({ item, indices: match.indices, score: match.score })
     }
     scored.sort((a, b) => b.score - a.score)
@@ -145,6 +151,7 @@
   }
 
   function onKeydown(event: KeyboardEvent) {
+    if (event.isComposing || event.keyCode === 229) return
     const count = results.length
     switch (event.key) {
       case 'ArrowDown':
@@ -154,7 +161,7 @@
         if (count) index = (index - 1 + count) % count
         break
       case 'PageDown':
-        index = Math.min(count - 1, index + 10)
+        if (count) index = Math.min(count - 1, index + 10)
         break
       case 'PageUp':
         index = Math.max(0, index - 10)
@@ -185,6 +192,12 @@
       <div class="field">
         <Icon name="search" size={20} />
         <input
+        role="combobox"
+        aria-label={request.placeholder}
+        aria-expanded="true"
+        aria-controls="picker-results"
+        aria-autocomplete="list"
+        aria-activedescendant={results[index] ? 'picker-option-' + index : undefined}
         bind:this={input}
         bind:value={query}
         placeholder={request.placeholder}
@@ -195,7 +208,7 @@
         onblur={() => setTimeout(() => ui.picker === request && document.activeElement !== input && cancel(), 0)}
         />
       </div>
-      <div class="results" role="listbox" bind:this={list}>
+      <div class="results" id="picker-results" role="listbox" aria-label="匹配项" aria-busy={loading || searching} bind:this={list}>
         {#each results as result, i (result.item.id)}
           <div
             class="result"
@@ -203,6 +216,7 @@
             role="option"
             tabindex="-1"
             aria-selected={i === index}
+            id={"picker-option-" + i}
             data-index={i}
             onmousemove={() => (index = i)}
             onmousedown={(event) => {
@@ -210,6 +224,7 @@
               pick(i)
             }}
           >
+            {#if result.item.group}<span class="group">{result.item.group}</span>{/if}
             <span class="label">
               {#each segments(result.item.label, result.indices) as segment, s (s)}
                 {#if segment.hit}<mark>{segment.text}</mark>{:else}{segment.text}{/if}
@@ -220,10 +235,21 @@
           </div>
         {:else}
           <div class="empty">
-            {#if loading || searching}{request.search ? '正在搜索…' : 'Loading…'}{:else if request.search && query.trim()}没有找到“{query.trim()}”{:else}{request.emptyText ?? 'No matches'}{/if}
+            {#if loading || searching}{request.search ? '正在搜索…' : '正在载入…'}{:else if request.search && query.trim()}没有找到“{query.trim()}”{:else}{request.emptyText ?? '没有匹配项'}{/if}
           </div>
         {/each}
       </div>
+      {#if results[index]?.item.outlinePreview}
+        <section class="template-preview" aria-label="笔记结构预览">
+          <div class="preview-caption">笔记结构 <span>新建后可自由修改</span></div>
+          <ol>{#each results[index].item.outlinePreview ?? [] as heading}<li>{heading}</li>{/each}</ol>
+        </section>
+      {/if}
+      <footer class="guide" aria-hidden="true">
+        <span><kbd>↑</kbd><kbd>↓</kbd> 选择</span>
+        <span><kbd>Enter</kbd> {results[index]?.item.outlinePreview ? '新建笔记' : '打开'}</span>
+        <span><kbd>Esc</kbd> 关闭</span>
+      </footer>
     </div>
   </div>
 {/if}
@@ -263,8 +289,8 @@
     min-width: 0;
     height: 100%;
     border: none;
-    font-size: 20px;
-    font-weight: 300;
+    font-size: 17px;
+    font-weight: 450;
     color: var(--text-primary);
     background: transparent;
     outline: none;
@@ -280,6 +306,12 @@
     border-top: 1px solid var(--separator);
   }
 
+  .template-preview { flex: 0 1 auto; overflow: auto; border-top: 1px solid var(--separator); padding: 12px 18px 16px; }
+  .preview-caption { color: var(--text-primary); font-size: 12px; font-weight: 600; }
+  .preview-caption span { margin-inline-start: 8px; color: var(--text-secondary); font-weight: 400; }
+  .template-preview ol { display: flex; flex-wrap: wrap; gap: 5px 16px; margin: 9px 0 0; padding: 0; list-style: none; counter-reset: section; }
+  .template-preview li { counter-increment: section; font-size: 12px; color: var(--text-secondary); }
+  .template-preview li::before { content: counter(section, decimal-leading-zero); color: var(--text-tertiary); font-variant-numeric: tabular-nums; margin-right: 5px; }
   .results:empty {
     display: none;
   }
@@ -294,6 +326,10 @@
     border-radius: var(--radius-md);
     cursor: default;
   }
+
+  .group { flex: none; width: 3.5em; font-size: 11px; white-space: nowrap; color: var(--text-secondary); }
+  .result:has(.group) .label { flex: 0 1 auto; min-width: 0; max-width: none; }
+  .result kbd { flex: none; white-space: nowrap; }
 
   .label {
     flex: none;
@@ -326,19 +362,19 @@
   }
 
   .result.selected {
-    background: var(--accent);
+    background: var(--sidebar-active);
+    box-shadow: inset 2px 0 var(--accent);
   }
-
-  .result.selected .label,
-  .result.selected .detail,
-  .result.selected kbd {
-    color: var(--text-on-accent);
+  .result.selected .label { color: var(--sidebar-active-text); font-weight: 600; }
+  .guide {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px;
+    padding: 7px 14px; border-top: 1px solid var(--separator);
+    background: var(--bg-sidebar-solid); color: var(--text-secondary); font-size: 11px;
   }
-
-  .result.selected .detail,
-  .result.selected kbd {
-    opacity: 0.8;
-  }
+  .guide span { display: inline-flex; align-items: center; gap: 4px; }
+  .guide kbd { padding: 1px 4px; background: var(--bg-elevated); border: 1px solid var(--border-control); border-radius: 4px; line-height: 1.25; }
+  @media (max-height: 360px) { .guide { display: none; } }
+  @media (forced-colors: active) { .result.selected { outline: 2px solid Highlight; outline-offset: -2px; } }
 
   .empty {
     padding: 12px;

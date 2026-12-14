@@ -28,6 +28,15 @@ describe('settings.yaml', () => {
     expect(YAML.parse(text).fontSize).toBe(DEFAULT_SETTINGS.fontSize)
   })
 
+  it('remembers the local draft opt-out independently of normal autosave', async () => {
+    expect((await store.loadSettings()).settings.draftRecovery).toBe(true)
+    await store.updateSettings({ draftRecovery: false, autoSave: true })
+    const reopened = new ConfigStore(store.dir)
+    try {
+      expect((await reopened.loadSettings()).settings).toMatchObject({ draftRecovery: false, autoSave: true })
+    } finally { reopened.close() }
+  })
+
   it('updates values while keeping the user comments', async () => {
     await store.loadSettings()
     await fs.appendFile(store.settingsPath, '# my own note\n')

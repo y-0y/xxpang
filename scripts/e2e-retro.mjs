@@ -128,6 +128,13 @@ for (const [theme, port] of [['retroma-light', 9351], ['retroma', 9352], ['sage'
     const app = await launch(theme, port)
     try {
       const retro = theme !== 'sage'
+      if (process.platform === 'win32') {
+        check(`${theme}: window buttons match toolbar`, await app.evaluate(`(() => {
+          const bar = getComputedStyle(document.querySelector('.toolbar'))
+          const buttons = getComputedStyle(document.querySelector('.window-buttons'))
+          return bar.backgroundColor === buttons.backgroundColor && bar.borderBottom === buttons.borderBottom
+        })()`))
+      }
       check(`${theme}: look token`, (await app.evaluate('document.documentElement.dataset.look')) === (retro ? 'retro' : 'flat'))
       const rows = await app.evaluate(ROWS)
       const by = (name) => rows.find((r) => r.name === name)

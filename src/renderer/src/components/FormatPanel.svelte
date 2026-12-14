@@ -68,7 +68,10 @@
     const buttons = [...(panelEl?.querySelectorAll<HTMLButtonElement>('button') ?? [])]
     const current = buttons.indexOf(document.activeElement as HTMLButtonElement)
     const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0
-    if (event.key === 'Escape') ui.closeFormatPanel()
+    if (event.key === 'Escape') {
+      ui.closeFormatPanel()
+      tabs.view?.focus()
+    }
     else if (step) buttons[(current + step + buttons.length) % buttons.length]?.focus()
     else return
     event.preventDefault()
@@ -104,6 +107,7 @@
       onkeydown={onKeydown}
       transition:fade={{ duration: motion(90) }}
     >
+      <span class="caption" aria-hidden="true">段落与文字</span>
       <div class="styles" role="group" aria-label="段落样式">
         {#each section('styles') as entry (entry.id)}
           <button class="cell" class:on={currentStyle === entry.id} aria-pressed={currentStyle === entry.id} aria-label={entry.label} data-command={entry.id} use:tooltip={tip(entry)} onclick={() => run(entry)}>{@render glyph(entry)}</button>
@@ -116,18 +120,20 @@
         {/each}
       </div>
 
-      <div class="row" role="group" aria-label="高亮">
-        {#each section('colors') as entry (entry.id)}
-          <button class="cell" aria-label={entry.label} data-command={entry.id} use:tooltip={tip(entry)} onclick={() => run(entry)}>{@render glyph(entry)}</button>
-        {/each}
-        <span class="row-gap"></span>
-        {#each section('blocks') as entry (entry.id)}
-          <button class="cell" aria-label={entry.label} data-command={entry.id} use:tooltip={tip(entry)} onclick={() => run(entry)}>{@render glyph(entry)}</button>
+      <div class="mark-groups">
+        {#each [['colors', '高亮'], ['blocks', '列表与引用']] as [kind, name]}
+          <div class="mark-group" role="group" aria-label={name}>
+            <span class="caption" aria-hidden="true">{name}</span>
+            <div class="row">
+              {#each section(kind) as entry (entry.id)}
+                <button class="cell" aria-label={entry.label} data-command={entry.id} use:tooltip={tip(entry)} onclick={() => run(entry)}>{@render glyph(entry)}</button>
+              {/each}
+            </div>
+          </div>
         {/each}
       </div>
 
-      <div class="divider"></div>
-
+      <span class="caption section" aria-hidden="true">插入</span>
       <div class="tiles" role="group" aria-label="插入">
         {#each section('insert') as entry (entry.id)}
           <button class="tile" aria-label={'插入' + entry.label} data-command={entry.id} use:tooltip={tip(entry)} onclick={() => run(entry)}>
@@ -137,9 +143,9 @@
         {/each}
       </div>
 
-      <div class="divider"></div>
+      <span class="caption section" aria-hidden="true">文档工具</span>
 
-      <div class="tools" role="group" aria-label="公式工具">
+      <div class="tools" role="group" aria-label="文档工具">
         {#each section('tools') as entry (entry.id)}
           <button class="line" aria-label={entry.label} data-command={entry.id} onclick={() => run(entry)}>
             <span class="line-glyph">{@render glyph(entry)}</span>
@@ -167,12 +173,14 @@
     position: fixed;
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    width: 268px;
+    gap: 5px;
+    width: min(304px, calc(100vw - 16px));
+    box-sizing: border-box;
     max-height: calc(100vh - var(--titlebar-height) - 16px);
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 8px;
+    padding: 10px;
+    border: 1px solid var(--border-control);
     border-radius: 12px;
     outline: none;
     user-select: none;
@@ -235,11 +243,24 @@
     justify-content: space-between;
   }
 
-  .row-gap {
-    width: 1px;
-    height: 18px;
-    background: var(--separator);
+  .caption {
+    display: block;
+    flex: none;
+    margin: 0;
+    padding: 0 4px;
+    font-size: 11px;
+    font-weight: 620;
+    line-height: 17px;
+    color: var(--text-secondary);
   }
+  .section { padding-top: 8px; border-top: 1px solid var(--separator); }
+  .mark-groups { display: grid; grid-template-columns: 5fr 4fr; gap: 10px; }
+  .mark-group { min-width: 0; }
+  .mark-group + .mark-group { border-left: 1px solid var(--separator); padding-left: 6px; }
+  .mark-group .cell { width: auto; flex: 1; min-width: 0; }
+  .panel > *, .mark-groups { flex-shrink: 0; }
+  .panel button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+
 
   .cell {
     display: grid;
@@ -291,11 +312,6 @@
     box-shadow: inset 0 0 0 1.5px var(--text-tertiary);
   }
 
-  .divider {
-    height: 1px;
-    margin: 2px 2px;
-    background: var(--separator);
-  }
 
   /* Inserts: labeled tiles, since an icon alone doesn't say "table" or "rule". */
   .tiles {

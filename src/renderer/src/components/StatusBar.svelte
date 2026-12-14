@@ -5,11 +5,11 @@
   const tab = $derived(tabs.active)
   const status = $derived.by(() => {
     if (!tab) return null
-    if (tab.saving) return { text: '正在保存…', warn: false }
-    if (tab.missing) return { text: '文件已在磁盘上删除', warn: true }
-    if (tab.conflict) return { text: '磁盘上的文件已更改', warn: true }
-    if (tab.dirty) return { text: tab.path ? '已编辑' : '未保存', warn: false }
-    return { text: tab.path ? '已保存' : '', warn: false }
+    if (tab.saving) return { text: '正在保存…', kind: 'saving' }
+    if (tab.missing) return { text: '文件已在磁盘上删除', kind: 'warn' }
+    if (tab.conflict) return { text: '磁盘上的文件已更改', kind: 'warn' }
+    if (tab.dirty) return { text: tab.path ? '已编辑' : '未保存', kind: 'dirty' }
+    return { text: tab.path ? '已保存' : '', kind: 'saved' }
   })
   const MODE_LABEL = { edit: '', reading: '阅读模式', source: '源码模式' } as const
   const words = $derived(
@@ -32,7 +32,7 @@
 {:else if tab}
   <footer class="statusbar">
     <div class="group">
-      {#if status?.text}<span class="save-state" class:warn={status.warn} title={status.text}>{status.text}</span>{/if}
+      {#if status?.text}<span class="save-state" data-kind={status.kind} title={status.text}>{status.text}</span>{/if}
       {#if tab.markdown && MODE_LABEL[tab.mode]}<span class="badge">{MODE_LABEL[tab.mode]}</span>{/if}
     </div>
     <div class="group">
@@ -57,14 +57,16 @@
     padding: 0 16px;
     font-size: 11px;
     color: var(--text-tertiary);
-    background: var(--bg-primary);
+    background: var(--bg-toolbar);
+    border-top: 1px solid var(--separator);
+    font-variant-numeric: tabular-nums;
     user-select: none;
   }
 
   .group {
     display: flex;
     align-items: center;
-    gap: 14px;
+    gap: clamp(7px, 1.3cqw, 14px);
     min-width: 0;
     white-space: nowrap;
   }
@@ -72,6 +74,21 @@
   .save-state {
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .save-state::before {
+    display: inline-block;
+    content: '';
+    width: 5px;
+    height: 5px;
+    margin-right: 6px;
+    vertical-align: 2px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+
+  .save-state[data-kind="saved"]::before {
+    background: var(--text-accent);
   }
 
   .group + .group {
@@ -91,7 +108,12 @@
     }
   }
 
-  .warn {
+  .save-state[data-kind="dirty"]::before, .save-state[data-kind="saving"]::before {
+    background: transparent;
+    border: 1px solid currentColor;
+  }
+
+  .save-state[data-kind="warn"] {
     color: var(--warning);
   }
 
@@ -107,6 +129,7 @@
     border-radius: 4px;
     line-height: 16px;
     color: var(--text-secondary);
-    background: var(--bg-active);
+    background: var(--paper-well);
+    box-shadow: inset 0 0 0 1px var(--separator);
   }
 </style>

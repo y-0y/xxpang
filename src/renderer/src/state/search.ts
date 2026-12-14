@@ -24,7 +24,10 @@ function openDocuments() {
   return tabs.list.filter((tab) => !tab.viewer && (tab.path ? isSearchablePath(tab.path) || tab.markdown : true))
 }
 
-export async function search(query: string): Promise<{ hits: Hit[]; truncated: boolean }> {
+type Results = { hits: Hit[]; truncated: boolean }
+
+export async function search(query: string, signal: AbortSignal, onOpen: (result: Results) => void): Promise<Results> {
+  signal.throwIfAborted()
   const open = openDocuments()
   let truncated = false
   const local: Hit[] = open.flatMap((tab) => {
@@ -33,11 +36,18 @@ export async function search(query: string): Promise<{ hits: Hit[]; truncated: b
     return matches.slice(0, MAX_RESULTS_PER_FILE).map((m) => ({ ...m, path: tab.path, tabId: tab.path ? null : tab.id, title: tab.title }))
   })
   const root = workspace.root
+  onOpen({ hits: local.slice(0, MAX_SEARCH_RESULTS), truncated: truncated || local.length > MAX_SEARCH_RESULTS })
   const hits = local
   if (root) {
-    const remote = await call('fs:search', root, query, open.flatMap((tab) => (tab.path ? [tab.path] : [])))
-    truncated ||= remote.truncated
-    hits.push(...remote.hits.map((h) => ({ ...h, tabId: null, title: basename(h.path) })))
+    const requestId = crypto.randomUUID()
+    const cancel = () => { void call('fs:cancel-search', requestId).catch(() => undefined) }
+    signal.addEventListener('abort', cancel, { once: true })
+    try {
+      const remote = await call('fs:search', root, query, open.flatMap((tab) => (tab.path ? [tab.path] : [])), requestId)
+      signal.throwIfAborted()
+      truncated ||= remote.truncated
+      hits.push(...remote.hits.map((h) => ({ ...h, tabId: null, title: basename(h.path) })))
+    } finally { signal.removeEventListener('abort', cancel) }
   }
   hits.sort((a, b) => (a.path ?? '').localeCompare(b.path ?? '') || a.line - b.line || a.column - b.column)
   return { hits: hits.slice(0, MAX_SEARCH_RESULTS), truncated: truncated || hits.length > MAX_SEARCH_RESULTS }

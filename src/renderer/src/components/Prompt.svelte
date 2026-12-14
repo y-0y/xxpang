@@ -29,6 +29,13 @@
   }
 
   function onKeydown(event: KeyboardEvent) {
+    if (event.isComposing || event.keyCode === 229) return
+    if (event.key === 'Tab') {
+      const nodes = Array.from((event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('input,button:not(:disabled)'))
+      const at = nodes.indexOf(document.activeElement as HTMLElement)
+      if (event.shiftKey && at === 0) { event.preventDefault(); nodes.at(-1)?.focus() }
+      else if (!event.shiftKey && at === nodes.length - 1) { event.preventDefault(); nodes[0]?.focus() }
+    }
     if (event.key !== 'Escape') return
     event.preventDefault()
     event.stopPropagation()
@@ -45,22 +52,23 @@
       if (event.target === event.currentTarget) ui.closePrompt(null)
     }}
   >
-    <form class="prompt material" onsubmit={submit} transition:fly={{ y: -16, duration: motion(180) }}>
-      <label for="prompt-input">{request.title}</label>
-      <input
-        id="prompt-input"
-        bind:this={input}
-        bind:value
-        placeholder={request.placeholder}
-        spellcheck="false"
-        autocomplete="off"
-        onkeydown={onKeydown}
-      />
-      <div class="buttons">
-        <button type="button" class="btn" onclick={() => ui.closePrompt(null)}>Cancel</button>
-        <button type="submit" class="btn primary" disabled={!value.trim()}>{request.confirmLabel}</button>
-      </div>
-    </form>
+    <div role="dialog" aria-modal="true" aria-labelledby="prompt-heading" class="prompt-sheet material" onkeydown={onKeydown} tabindex="-1" transition:fly={{ y: -16, duration: motion(180) }}>
+      <form class="prompt" onsubmit={submit}>
+        <label id="prompt-heading" for="prompt-input">{request.title}</label>
+        <input
+          id="prompt-input"
+          bind:this={input}
+          bind:value
+          placeholder={request.placeholder}
+          spellcheck="false"
+          autocomplete="off"
+        />
+        <div class="buttons">
+          <button type="button" class="btn" onclick={() => ui.closePrompt(null)}>取消</button>
+          <button type="submit" class="btn primary" disabled={!value.trim()}>{request.confirmLabel}</button>
+        </div>
+      </form>
+    </div>
   </div>
 {/if}
 
@@ -76,7 +84,7 @@
   }
 
   /* A macOS sheet: slides down from under the toolbar. */
-  .prompt {
+  .prompt-sheet {
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -86,14 +94,16 @@
     border-radius: var(--radius-lg);
   }
 
+  form { display: grid; gap: 12px; }
+
   label {
-    font-size: 13px;
+    font-size: 15px;
     font-weight: 600;
     color: var(--text-bright);
   }
 
   input {
-    height: 28px;
+    height: 34px;
     padding: 0 8px;
     border: none;
     border-radius: var(--radius-sm);

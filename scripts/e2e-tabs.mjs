@@ -118,8 +118,39 @@ try {
 
   check('arrows appear when tabs overflow', Boolean(await rectOf('button[aria-label="向左滚动标签页"]')) && Boolean(await rectOf('button[aria-label="向右滚动标签页"]')))
   check('at the start only the right arrow is active', (await disabled('向左滚动标签页')) === true && (await disabled('向右滚动标签页')) === false)
+  const wheelDispatch = await evaluate(`(() => {
+    const strip = document.querySelector('.tabs')
+    function dispatch(fields) {
+      const e = new WheelEvent('wheel', { bubbles: false, cancelable: true, deltaY: 2, deltaMode: 1, ...fields })
+      strip.dispatchEvent(e)
+      return [strip.scrollLeft, e.defaultPrevented]
+    }
+    const native = dispatch({ ctrlKey: true }), line = dispatch({}), page = dispatch({ deltaMode: 2 }), horizontal = dispatch({ deltaX: 5 })
+    strip.scrollLeft = strip.scrollWidth
+    const end = dispatch({})
+    strip.scrollLeft = 0
+    return { native, line, page, horizontal, end }
+  })()`)
+  check('line/page wheels scroll once; zoom, horizontal gestures and the strip end are not intercepted',
+    wheelDispatch.native[0] === 0 && !wheelDispatch.native[1] && wheelDispatch.line[0] === 32 &&
+    wheelDispatch.line[1] && wheelDispatch.page[0] > 32 && wheelDispatch.page[1] && !wheelDispatch.horizontal[1] &&
+    !wheelDispatch.end[1], JSON.stringify(wheelDispatch))
   const allButton = await evaluate(`document.querySelector('button.all-tabs')?.textContent.trim() ?? null`)
   check('all-tabs button shows how many are hidden', /\d+/.test(allButton ?? '') && Number(allButton.match(/\d+/)[0]) > 0, JSON.stringify(allButton))
+
+  await evaluate(`document.querySelector('.tab.selected .tab-main').focus()`)
+  for (const [key, index] of [['End', COUNT - 1], ['Home', 0]]) {
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code: key })
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key })
+    await sleep(90)
+    const anchored = await evaluate(`(() => {
+      const strip = document.querySelector('.tabs'), sel = strip.querySelector('.tab.selected')
+      const box = strip.getBoundingClientRect(), tab = sel.getBoundingClientRect()
+      return document.activeElement === sel.querySelector('.tab-main') &&
+        [...strip.children].indexOf(sel) === ${index} && tab.left >= box.left - 1 && tab.right <= box.right + 1
+    })()`)
+    check(key + ' moves focus and fully reveals the selected tab inside the strip', anchored)
+  }
 
   await evaluate(`document.querySelector('.tabs').scrollLeft = 222`)
   await sleep(100)
@@ -237,6 +268,13 @@ try {
       close: !!tab.querySelector('.tab-close')?.offsetParent }
   })`)
   const beforeSwitching = await tabLayout()
+  check('a small working set gives the long title room instead of sizing every tab equally',
+    beforeSwitching[2].width > beforeSwitching[0].width + 25 && beforeSwitching[2].width <= 312 &&
+    beforeSwitching.every(item => item.width >= 92), JSON.stringify(beforeSwitching.map(x => x.width)))
+  check('the space between tabs and tools is a real window-drag target, not a dead button', await evaluate(`(() => {
+    const gap = document.querySelector('.drag-space'), tab = document.querySelector('.tab.selected')
+    return gap.clientWidth >= 24 && getComputedStyle(gap).webkitAppRegion === 'drag' && getComputedStyle(tab).webkitAppRegion === 'no-drag'
+  })()`))
   const clicks = []
   for (const index of [1, 2, 1, 2, 1, 2, 1, 2]) {
     const tab = beforeSwitching[index]
@@ -245,7 +283,7 @@ try {
     clicks.push({
       count: after.length,
       selected: after.findIndex((item) => item.selected),
-      stable: after.length === beforeSwitching.length && after.every((item, i) => Math.abs(item.left - beforeSwitching[i].left) <= 1 && item.width === 180),
+      stable: after.length === beforeSwitching.length && after.every((item, i) => Math.abs(item.left - beforeSwitching[i].left) <= 1 && Math.abs(item.width - beforeSwitching[i].width) <= 1),
       closeOnlyOnSelected: after.every((item) => item.close === item.selected)
     })
   }

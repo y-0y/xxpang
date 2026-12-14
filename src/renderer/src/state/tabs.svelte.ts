@@ -16,6 +16,7 @@ import { LanguageDescription } from '@codemirror/language'
 import { languages } from '@codemirror/language-data'
 import { EditorState, Text, type StateEffect } from '@codemirror/state'
 import { EditorView, type KeyBinding, type ViewUpdate } from '@codemirror/view'
+import { MAX_DRAFT_BYTES, type DraftContent } from '../../../shared/drafts'
 import type { Eol, FsEvent, MarkdownTabTransfer, TextFile } from '../../../shared/ipc'
 import { DOCUMENT_MODES, type DocumentMode } from '../../../shared/settings'
 import {
@@ -32,9 +33,10 @@ import {
 import { call, errorMessage, isNotFound, send } from '../lib/api'
 import { minimalChange } from '../lib/diff'
 import { basename, dirname, isImagePath, isInside, isMarkdownPath, joinPath, rebase, samePath } from '../lib/paths'
-import { noteTitle } from '../../../shared/notes'
+import { noteTitle, noteTitleFromLines } from '../../../shared/notes'
 import { extractHeadings, type Heading } from '../lib/outline'
-import { countWords } from '../lib/stats'
+import { clearReadingLines, readingLine, rememberReadingLine } from '../lib/reading-position'
+import { documentWords } from '../lib/stats'
 import { app } from './app.svelte'
 import { ui } from './ui.svelte'
 import { workspace } from './workspace.svelte'
@@ -82,9 +84,11 @@ export interface TabMeta {
 interface TabDoc {
   state: EditorState
   savedDoc: Text
+  outline?: { doc: Text; headings: Heading[] }
   mtimeMs: number | null
   bom: boolean
   scroll: StateEffect<unknown> | null
+  resumeReadingOnFirstShow?: boolean
   saveChain: Promise<boolean>
   autosaveTimer: ReturnType<typeof setTimeout> | null
 }
@@ -105,6 +109,8 @@ const NOTE_AUTOSAVE_MS = 600
 
 class TabsStore {
   list = $state<TabMeta[]>([])
+  /** Invalidate open-buffer search independently of save/dirty transitions. */
+  searchRevision = $state(0)
   activeId = $state<string | null>(null)
   stats = $state<EditorStats>({ line: 1, column: 1, words: 0, selectedWords: 0, selections: 1 })
   active: TabMeta | null = $derived(this.list.find((tab) => tab.id === this.activeId) ?? null)
@@ -129,10 +135,89 @@ class TabsStore {
   private closedFiles: { path: string; asText: boolean }[] = []
   private pendingOpens = new Map<string, Promise<string | null>>()
   private movingTabs = new Set<string>()
+  private readingTimer: ReturnType<typeof setTimeout> | null = null
+  private scrolledTab: string | null = null
   private statsTimer: ReturnType<typeof setTimeout> | null = null
   private applyingExternal = false
   private watchTimer: ReturnType<typeof setTimeout> | null = null
   private outlineTimer: ReturnType<typeof setTimeout> | null = null
+
+  // Throttle rather than debounce: continuous typing still reaches disk. Keys are
+  // per renderer document, not paths (two windows may edit the same file).
+  private draftKeys = new Map<string, string>()
+  private draftTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  // A recovery origin is only a label, never a save target.
+  private recovered = new Map<string, Pick<DraftContent, 'sourcePath' | 'title'>>()
+  private warnedDraft = new Map<string, string>()
+
+  private draftKey(id: string): string {
+    const existing = this.draftKeys.get(id)
+    if (existing) return existing
+    const key = crypto.randomUUID()
+    this.draftKeys.set(id, key)
+    return key
+  }
+
+  private cancelDraftTimer(id: string): void {
+    clearTimeout(this.draftTimers.get(id))
+    this.draftTimers.delete(id)
+  }
+
+  private changedDraft(id: string): void {
+    if (this.draftTimers.has(id)) return
+    this.draftTimers.set(id, setTimeout(() => { void this.checkpointDraft(id) }, 450))
+  }
+
+  private async checkpointDraft(id: string): Promise<boolean> {
+    this.cancelDraftTimer(id)
+    const tab = this.meta(id), doc = this.docs.get(id), state = this.stateOf(id)
+    if (!tab || !doc || !state || tab.viewer) return true
+    try {
+      if (!tab.dirty) {
+        const key = this.draftKeys.get(id)
+        if (key) await call('drafts:clear', key)
+      } else if (app.settings.draftRecovery) {
+        if (state.doc.length > MAX_DRAFT_BYTES) throw new Error('草稿超过 4 MiB，未更新恢复副本。')
+        await call('drafts:put', this.draftKey(id), {
+          title: (this.recovered.get(id)?.title ?? tab.title).slice(0, 1024), sourcePath: tab.path ?? this.recovered.get(id)?.sourcePath ?? null, text: state.doc.toString(),
+          markdown: tab.markdown, eol: tab.eol, bom: doc.bom
+        })
+      }
+      this.warnedDraft.delete(id)
+      return true
+    } catch (error) {
+      const message = errorMessage(error)
+      if (this.warnedDraft.get(id) !== message) ui.toast('恢复副本未能更新：' + message, 'warning')
+      this.warnedDraft.set(id, message)
+      return false
+    }
+  }
+
+  /** A deliberate close or discard removes only this window's journal. */
+  async clearWindowDrafts(): Promise<void> {
+    for (const id of this.draftTimers.keys()) this.cancelDraftTimer(id)
+    await call('drafts:clear-window')
+  }
+
+  async checkpointDirtyWindow(): Promise<void> {
+    await Promise.all(this.list.filter(t => t.dirty).map(t => this.checkpointDraft(t.id)))
+  }
+
+  /** Adopt an old snapshot before showing it in an unbound new tab. */
+  async restoreDraft(key: string, value: DraftContent): Promise<void> {
+    const id = 't' + this.nextId++
+    const targetKey = this.draftKey(id)
+    const state = createEditorState(value.text, { markdown: value.markdown, mode: 'edit' }, this.hooks)
+    try { await call('drafts:adopt', key, targetKey) }
+    catch (error) { this.draftKeys.delete(id); throw error }
+    this.recovered.set(id, { sourcePath: value.sourcePath, title: value.title })
+    this.insertTab({ id, path: null, title: ('恢复-' + value.title.replace(/[\\/:*?"<>|]/g, '_')).slice(0, 120),
+      dirty: true, saving: false, missing: false, conflict: false, markdown: value.markdown,
+      language: value.markdown ? 'Markdown' : 'Plain Text', mode: 'edit', eol: value.eol
+    }, { state, savedDoc: Text.empty, mtimeMs: null, bom: value.bom, scroll: null,
+      saveChain: Promise.resolve(true), autosaveTimer: null })
+    this.activate(id)
+  }
 
   /** Must run before the first tab is created. */
   configure(options: {
@@ -154,12 +239,14 @@ class TabsStore {
 
   attachView(view: EditorView): void {
     this.editor = view
+    view.scrollDOM.addEventListener('scroll', this.onReadingScroll, { passive: true })
     const doc = this.activeId ? this.docs.get(this.activeId) : undefined
     if (doc) this.showDoc(doc, true)
   }
 
   detachView(): void {
     this.stash()
+    this.editor?.scrollDOM.removeEventListener('scroll', this.onReadingScroll)
     this.editor = null
   }
 
@@ -181,7 +268,41 @@ class TabsStore {
     return this.stateOf(id)?.doc.toString() ?? null
   }
 
+  private onReadingScroll = (): void => {
+    if (!app.settings.rememberReadingPosition || !this.activeId) return
+    const tab = this.meta(this.activeId)
+    if (!tab?.path || !tab.markdown || tab.mode !== 'reading' || tab.dirty || tab.viewer) return
+    this.scrolledTab = tab.id
+    // Throttle rather than rewrite metadata on every animation frame.
+    if (!this.readingTimer) this.readingTimer = setTimeout(() => this.flushReadingPosition(), 550)
+  }
+
+  flushReadingPosition(): void {
+    if (this.readingTimer) clearTimeout(this.readingTimer)
+    this.readingTimer = null
+    const id = this.scrolledTab
+    this.scrolledTab = null
+    if (!app.settings.rememberReadingPosition || !id || id !== this.activeId) return
+    const view = this.editor, tab = this.meta(id), doc = this.docs.get(id)
+    if (!view || !tab?.path || !tab.markdown || tab.mode !== 'reading' || tab.dirty ||
+        tab.conflict || tab.missing || tab.viewer || !doc || doc.mtimeMs === null ||
+        view.state.doc !== doc.savedDoc || view.scrollDOM.clientHeight === 0) return
+    const text = view.state.doc
+    const block = view.lineBlockAtHeight(Math.max(0, view.scrollDOM.scrollTop - view.documentPadding.top + 1))
+    const line = text.lineAt(Math.min(block.from, text.length)).number
+    rememberReadingLine(tab.path, { mtimeMs: doc.mtimeMs, length: text.length, lines: text.lines }, line)
+  }
+
+  clearReadingPositions(): void {
+    this.scrolledTab = null
+    if (this.readingTimer) clearTimeout(this.readingTimer)
+    this.readingTimer = null
+    for (const doc of this.docs.values()) delete doc.resumeReadingOnFirstShow
+    clearReadingLines()
+  }
+
   private stash(): void {
+    this.flushReadingPosition()
     if (!this.editor || !this.activeId) return
     const doc = this.docs.get(this.activeId)
     if (!doc) return
@@ -195,7 +316,26 @@ class TabsStore {
     view.setState(doc.state)
     this.syncHistory(doc.state)
     if (doc.scroll) view.dispatch({ effects: doc.scroll })
-    if (focus) requestAnimationFrame(() => view.focus())
+    else if (doc.resumeReadingOnFirstShow && app.settings.rememberReadingPosition && this.active?.path &&
+             this.active.mode === 'reading' && doc.mtimeMs !== null && doc.state.doc === doc.savedDoc) {
+      // Check the actual version on first display (a background tab might
+      // already have reloaded). No delayed jump may override heading/search links.
+      const text = doc.state.doc
+      const line = readingLine(this.active.path, { mtimeMs: doc.mtimeMs, length: text.length, lines: text.lines })
+      if (line) view.dispatch({ effects: EditorView.scrollIntoView(text.line(line).from, { y: 'start', yMargin: 0 }) })
+    }
+    delete doc.resumeReadingOnFirstShow
+    if (focus) {
+      const id = this.activeId
+      requestAnimationFrame(() => {
+        // A switch queues focus after layout; a subsequent command or tab can
+        // already own that focus (e.g. the excerpt picker).
+        if (this.editor !== view || this.activeId !== id || ui.picker || ui.menu ||
+            ui.prompt || ui.alertRequest || ui.settingsOpen || ui.formatPanel ||
+            ui.compare || ui.exportTabId || ui.folderIconTarget) return
+        view.focus()
+      })
+    }
   }
 
   /** Cell edits reach the document on blur, before a command uses its text. */
@@ -304,7 +444,7 @@ class TabsStore {
     if (doc) doc.autosaveTimer = null
   }
 
-  receiveTransfer(snapshot: MarkdownTabTransfer, before: string | null): boolean {
+  async receiveTransfer(snapshot: MarkdownTabTransfer, before: string | null): Promise<boolean> {
     if (snapshot.path && this.findByPath(snapshot.path)) return false
     const id = 't' + this.nextId++
     const state = createEditorState('', { markdown: true, mode: snapshot.mode }, this.hooks, snapshot.editor)
@@ -321,22 +461,32 @@ class TabsStore {
     }, before)
     this.activate(id)
     this.syncWatchedFiles()
-    if (dirty) this.scheduleAutosave(id)
+    if (dirty) {
+      // Confirm receipt only once this window owns a durable copy.
+      if (!(await this.checkpointDraft(id))) { this.remove(id, false); return false }
+      this.scheduleAutosave(id)
+    }
     return true
   }
 
-  newUntitled(): string {
+  newUntitled(seed?: { title: string; text: string; selection: { anchor: number; head: number } }): string {
     const id = `t${this.nextId++}`
-    // A blank new document starts editable; opened files use defaultMode.
+    // New notes always start editable; opened files use defaultMode.
     const mode: DocumentMode = 'edit'
-    const state = createEditorState('', { markdown: true, mode }, this.hooks)
-    this.untitledCount++
+    const initial = createEditorState(seed?.text ?? '', { markdown: true, mode }, this.hooks)
+    const state = seed ? initial.update({ selection: seed.selection }).state : initial
+    let title: string
+    if (seed) {
+      title = seed.title
+      const names = new Set(this.list.map(t => t.title.replace(/[.]md$/i, '')))
+      for (let n = 2; names.has(title); n++) title = seed.title + ' (' + n + ')'
+    } else title = `Untitled-${++this.untitledCount}`
     this.insertTab(
       {
         id,
         path: null,
-        title: `Untitled-${this.untitledCount}`,
-        dirty: false,
+        title,
+        dirty: Boolean(seed?.text),
         saving: false,
         conflict: false,
         missing: false,
@@ -345,9 +495,10 @@ class TabsStore {
         language: 'Markdown',
         eol: '\n'
       },
-      { state, savedDoc: state.doc, mtimeMs: null, bom: false, scroll: null, saveChain: Promise.resolve(true), autosaveTimer: null }
+      { state, savedDoc: seed ? Text.empty : state.doc, mtimeMs: null, bom: false, scroll: null, saveChain: Promise.resolve(true), autosaveTimer: null }
     )
     this.activate(id)
+    if (seed) this.changedDraft(id)
     return id
   }
 
@@ -554,6 +705,7 @@ class TabsStore {
         mtimeMs: file.mtimeMs,
         bom: file.bom,
         scroll: null,
+        resumeReadingOnFirstShow: markdown && mode === 'reading' && app.settings.rememberReadingPosition,
         saveChain: Promise.resolve(true),
         autosaveTimer: null
       }
@@ -604,6 +756,7 @@ class TabsStore {
     const tab = this.meta(id)
     if (!tab || !tab.markdown || tab.mode === mode) return
     this.commitCellEdit(id)
+    if (id === this.activeId) this.flushReadingPosition()
     tab.mode = mode
     this.applyEffects(id, [
       previewSlot.reconfigure(modeExtension(this.hooks, true, mode)),
@@ -636,25 +789,33 @@ class TabsStore {
       if (tab && doc) {
         const dirty = tab.missing || !update.state.doc.eq(doc.savedDoc)
         if (tab.dirty !== dirty) tab.dirty = dirty
+        this.changedDraft(id)
         if (dirty) this.scheduleAutosave(id)
         // A note's tab is named after its first line, as it is typed.
         if (this.isNote(tab.path)) {
-          const title = noteTitle(update.state.doc.toString())
+          const title = noteTitleFromLines(update.state.doc.iterLines())
           if (tab.title !== title) tab.title = title
         }
       }
     }
     if (update.docChanged || update.selectionSet) this.scheduleStats()
-    if (update.docChanged) this.refreshOutline(250)
+    if (update.docChanged) { this.searchRevision++; this.refreshOutline(250) }
+  }
+
+  /** Current buffer, not disk. Shared by the debounced outline and immediate heading picker. */
+  headingsFor(id: string): Heading[] {
+    const buffer = this.meta(id)?.markdown ? this.docs.get(id) : undefined
+    const doc = this.stateOf(id)?.doc
+    if (!buffer || !doc) return []
+    if (buffer.outline?.doc !== doc) buffer.outline = { doc, headings: extractHeadings(doc.toString()) }
+    return buffer.outline.headings
   }
 
   private refreshOutline(delay: number): void {
     if (this.outlineTimer) clearTimeout(this.outlineTimer)
     this.outlineTimer = setTimeout(() => {
       this.outlineTimer = null
-      const tab = this.active
-      const state = tab ? this.stateOf(tab.id) : null
-      this.headings = tab?.markdown && state ? extractHeadings(state.doc.toString()) : []
+      this.headings = this.activeId ? this.headingsFor(this.activeId) : []
       this.updateTopLine()
     }, delay)
   }
@@ -683,6 +844,7 @@ class TabsStore {
   }
 
   private updateStats(): void {
+    if (this.statsTimer) clearTimeout(this.statsTimer)
     this.statsTimer = null
     const state = this.activeId && this.editor ? this.editor.state : null
     if (!state) return
@@ -691,8 +853,8 @@ class TabsStore {
     this.stats = {
       line: line.number,
       column: main.head - line.from + 1,
-      words: countWords(state.doc.toString()),
-      selectedWords: main.empty ? 0 : countWords(state.sliceDoc(main.from, main.to)),
+      words: documentWords(state.doc),
+      selectedWords: documentWords(state.doc, main.from, main.to),
       selections: state.selection.ranges.length
     }
   }
@@ -702,8 +864,9 @@ class TabsStore {
     return Boolean(path && app.notesDir && samePath(dirname(path), app.notesDir))
   }
 
-  private titleFor(path: string, text: string): string {
-    return this.isNote(path) ? noteTitle(text) : basename(path)
+  private titleFor(path: string, text: string | Text): string {
+    if (!this.isNote(path)) return basename(path)
+    return typeof text === 'string' ? noteTitle(text) : noteTitleFromLines(text.iterLines())
   }
 
   private scheduleAutosave(id: string): void {
@@ -765,7 +928,9 @@ class TabsStore {
     let path = tab.path
     if (!path || saveAs) {
       if (auto) return false
-      const suggestion = path ?? (workspace.root ? joinPath(workspace.root, `${tab.title}.md`) : `${tab.title}.md`)
+      const ext = tab.markdown ? '.md' : '.txt'
+      const name = this.recovered.has(id) && /[.][^./]+$/.test(tab.title) ? tab.title : tab.title + ext
+      const suggestion = path ?? (workspace.root ? joinPath(workspace.root, name) : name)
       const chosen = await call('dialog:save-file', suggestion).catch(() => null)
       if (!chosen) return false
       const other = this.findByPath(chosen)
@@ -807,13 +972,15 @@ class TabsStore {
       liveTab.missing = false
       liveTab.conflict = false
       if (newTarget) {
+        this.recovered.delete(id)
         liveTab.path = path
-        liveTab.title = this.titleFor(path, doc.state.doc.toString())
+        liveTab.title = this.titleFor(path, this.stateOf(id)?.doc ?? snapshot)
         this.setKind(id, isMarkdownPath(path), path)
         this.syncWatchedFiles()
       }
       const current = this.stateOf(id)
       liveTab.dirty = current ? !current.doc.eq(snapshot) : false
+      await this.checkpointDraft(id)
       return true
     } catch (error) {
       ui.toast(`Couldn't save ${tab.title}: ${errorMessage(error)}`, 'error')
@@ -863,7 +1030,7 @@ class TabsStore {
       this.activate(id)
       const choice = await ui.confirmUnsaved([tab.title])
       if (choice === 'cancel') return false
-      if (choice === 'save' && !(await this.save(id))) return false
+      if (choice === 'save' && (!(await this.save(id)) || tab.dirty)) return false
     }
     this.remove(id)
     return true
@@ -894,8 +1061,15 @@ class TabsStore {
     const doc = this.docs.get(id)
     if (doc?.autosaveTimer) clearTimeout(doc.autosaveTimer)
     const wasActive = id === this.activeId
+    if (wasActive) this.flushReadingPosition()
     this.list.splice(index, 1)
     this.docs.delete(id)
+    this.cancelDraftTimer(id)
+    const key = this.draftKeys.get(id)
+    if (key) void call('drafts:clear', key).catch((e) => ui.toast('旧恢复副本未清理：' + errorMessage(e), 'warning'))
+    this.draftKeys.delete(id)
+    this.warnedDraft.delete(id)
+    this.recovered.delete(id)
     if (wasActive) {
       const next = this.list[index] ?? this.list[index - 1] ?? null
       this.activate(next?.id ?? null)
@@ -933,6 +1107,7 @@ class TabsStore {
       if (isNotFound(error) && current && samePath(current.path, path) && !current.missing) {
         current.missing = true
         current.dirty = true
+        this.changedDraft(id)
         ui.toast(`"${current.title}" was deleted or moved on disk. The tab keeps its content; save to recreate it.`, 'warning')
       }
       return
@@ -950,6 +1125,7 @@ class TabsStore {
     if (diskText === live.savedDoc.toString()) {
       live.mtimeMs = file.mtimeMs
       liveTab.dirty = !current.doc.eq(live.savedDoc)
+      this.changedDraft(id)
       liveTab.conflict = false
       if (wasBlocked && liveTab.dirty) this.scheduleAutosave(id)
       return
@@ -959,6 +1135,7 @@ class TabsStore {
       live.savedDoc = current.doc
       live.mtimeMs = file.mtimeMs
       liveTab.dirty = false
+      this.changedDraft(id)
       liveTab.conflict = false
       return
     }
@@ -992,7 +1169,7 @@ class TabsStore {
       if (id === this.activeId && this.editor) this.editor.dispatch(spec)
       else {
         const doc = this.docs.get(id)
-        if (doc) doc.state = doc.state.update(spec).state
+        if (doc) { doc.state = doc.state.update(spec).state; this.searchRevision++ }
       }
     } finally {
       this.applyingExternal = false
@@ -1012,8 +1189,10 @@ class TabsStore {
       this.editor.dispatch(spec)
     } else {
       doc.state = doc.state.update(spec).state
+      this.searchRevision++
       const dirty = tab.missing || !doc.state.doc.eq(doc.savedDoc)
       if (tab.dirty !== dirty) tab.dirty = dirty
+      this.changedDraft(id)
       if (dirty) this.scheduleAutosave(id)
     }
     return true
@@ -1045,6 +1224,7 @@ class TabsStore {
       live.bom = file.bom
       liveTab.eol = file.eol
       liveTab.dirty = false
+      this.changedDraft(id)
       liveTab.conflict = false
       liveTab.missing = false
     } catch (error) {
@@ -1069,8 +1249,9 @@ class TabsStore {
       tab.missing = false
       const doc = this.docs.get(tab.id)
       const state = this.stateOf(tab.id)
-      tab.title = this.titleFor(moved, state?.doc.toString() ?? '')
+      tab.title = this.titleFor(moved, state?.doc ?? '')
       if (doc && state) tab.dirty = !state.doc.eq(doc.savedDoc)
+      if (tab.dirty) this.changedDraft(tab.id)
       this.setKind(tab.id, isMarkdownPath(moved), moved)
     }
     this.syncWatchedFiles()
@@ -1082,6 +1263,7 @@ class TabsStore {
       if (tab.path && isInside(tab.path, path)) {
         tab.missing = true
         tab.dirty = true
+        this.changedDraft(tab.id)
       }
     }
   }

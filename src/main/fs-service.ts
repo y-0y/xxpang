@@ -144,9 +144,10 @@ export async function readTextFile(path: string): Promise<TextFile> {
 
 const RETRYABLE_RENAME = new Set(['EPERM', 'EACCES', 'EBUSY'])
 
-async function renameWithRetry(from: string, to: string): Promise<void> {
+async function renameWithRetry(from: string, to: string, validate: () => Promise<void>): Promise<void> {
   // Windows antivirus and indexers briefly lock freshly written files.
   for (let attempt = 0; ; attempt++) {
+    await validate()
     try {
       await fs.rename(from, to)
       return
@@ -157,65 +158,70 @@ async function renameWithRetry(from: string, to: string): Promise<void> {
   }
 }
 
-/**
- * Stages a complete copy before updating the destination. The new content is first written and flushed to a temp
- * file next to it; an existing file is then overwritten in place, so it stays
- * the same file: its creation time, links and permissions are kept (renaming
- * the temp file over it made every save look like a newly created file).
- * New files, and files that can't be opened for writing, are renamed into
- * place as before.
- */
-export async function atomicWrite(path: string, data: Buffer | string): Promise<void> {
-  const temp = join(dirname(path), `.${basename(path)}.${randomBytes(6).toString('hex')}.tmp`)
-  let handle: fs.FileHandle | undefined
-  try {
-    handle = await fs.open(temp, 'wx')
-    await handle.writeFile(data)
-    await handle.sync()
-    await handle.close()
-    handle = undefined
-    if (await overwriteInPlace(path, data)) {
-      await fs.rm(temp, { force: true }).catch(() => undefined)
-      return
-    }
-    try {
-      const existing = await fs.stat(path)
-      await fs.chmod(temp, existing.mode)
-    } catch {
-      // New file, or a platform without POSIX modes.
-    }
-    await renameWithRetry(temp, path)
-  } catch (error) {
-    await handle?.close().catch(() => undefined)
-    await fs.rm(temp, { force: true }).catch(() => undefined)
+/** We publish a new directory entry, never open the original for writing.
+ * Replacing a link would silently change what it points to (or split aliases).
+ * Leave links alone, including dangling symlinks; Save As remains available. */
+async function saveTarget(path: string) {
+  const entry = await fs.lstat(path).catch((error: unknown) => {
+    if (errorCode(error) === 'ENOENT') return null
     throw error
+  })
+  if (!entry) return null
+  if (entry.isSymbolicLink() || (entry.isFile() && entry.nlink > 1)) {
+    throw new FsError('EMLINK', '为避免改变链接关系，不能覆盖此链接文件。请另存为新的普通文件。')
+  }
+  if (!entry.isFile()) throw new FsError('EINVAL', '只能保存到普通文件。')
+  return entry
+}
+
+/** Write and flush a private sibling before renaming it over the destination.
+ * A staging or rename error never leaves partially written bytes in the original.
+ * Replacement preserves ordinary permission bits, not inode or creation time. */
+export async function atomicWrite(path: string, data: Buffer | string): Promise<void> {
+  await publishFile(path, data, await saveTarget(path))
+}
+
+class SaveTargetChanged extends FsError {
+  constructor(readonly mtimeMs: number | null) {
+    super('EAGAIN', '文件在保存期间已更改，未覆盖。请检查文件后重试。')
   }
 }
 
-/**
- * Replaces an existing regular file's content in place. False when there is
- * no such file or it can't be opened, so the caller renames instead. A
- * failure after writing started also returns false: the complete temp file
- * then replaces the damaged one.
- */
-async function overwriteInPlace(path: string, data: Buffer | string): Promise<boolean> {
-  let target: fs.FileHandle
+async function publishFile(path: string, data: Buffer | string, original: Awaited<ReturnType<typeof saveTarget>>): Promise<void> {
+  if (original) await fs.access(path, constants.W_OK)
+  const temp = join(dirname(path), `.xxpang-${randomBytes(12).toString('hex')}.tmp`)
+  // Outside the cleanup block: if exclusive creation fails we don't own this name.
+  const file = await fs.open(temp, 'wx', 0o600)
+  let staged = true
   try {
-    if (!(await fs.stat(path)).isFile()) return false
-    target = await fs.open(path, 'r+')
-  } catch {
-    return false
-  }
-  try {
-    const buffer = typeof data === 'string' ? Buffer.from(data) : data
-    await target.writeFile(buffer)
-    await target.truncate(buffer.length)
-    await target.sync()
-    return true
-  } catch {
-    return false
+    try {
+      await file.writeFile(data)
+      if (process.platform !== 'win32') {
+        await file.chmod(original ? original.mode & 0o777 : 0o666 & ~process.umask())
+      }
+      await file.sync()
+    } finally {
+      await file.close()
+    }
+    await renameWithRetry(temp, path, async () => {
+      const current = await saveTarget(path)
+      if (current?.dev !== original?.dev || current?.ino !== original?.ino || current?.size !== original?.size ||
+          current?.mtimeMs !== original?.mtimeMs || current?.ctimeMs !== original?.ctimeMs) {
+        throw new SaveTargetChanged(current?.mtimeMs ?? null)
+      }
+    })
+    staged = false
+    // After publication sync the parent where supported. An unsupported
+    // directory sync must not misreport an already committed save as failed.
+    if (process.platform !== 'win32') {
+      const parent = await fs.open(dirname(path), 'r').catch(() => undefined)
+      if (parent) {
+        try { await parent.sync().catch(() => undefined) }
+        finally { await parent.close().catch(() => undefined) }
+      }
+    }
   } finally {
-    await target.close().catch(() => undefined)
+    if (staged) await fs.rm(temp, { force: true }).catch(() => undefined)
   }
 }
 
@@ -243,19 +249,20 @@ export async function writeTextFile(request: WriteRequest): Promise<WriteResult>
 async function writeCheckedText(path: string, request: WriteRequest): Promise<WriteResult> {
   const eol: Eol = request.eol === '\r\n' ? '\r\n' : '\n'
 
-  if (request.expectedMtimeMs !== null && !request.overwrite) {
-    try {
-      const stat = await fs.stat(path)
-      if (!sameMtime(stat.mtimeMs, request.expectedMtimeMs)) {
-        return { status: 'conflict', diskMtimeMs: stat.mtimeMs }
-      }
-    } catch (error) {
-      // A file deleted on disk is simply recreated; anything else is a real error.
-      if (errorCode(error) !== 'ENOENT') throw error
-    }
+  // Use one baseline for conflict detection and publication. Never silently
+  // adopt a different version between checking the editor's stamp and staging.
+  const original = await saveTarget(path)
+  if (original && request.expectedMtimeMs !== null && !request.overwrite && !sameMtime(original.mtimeMs, request.expectedMtimeMs)) {
+    return { status: 'conflict', diskMtimeMs: original.mtimeMs }
   }
-
-  await atomicWrite(path, encodeText(request.text, eol, request.bom === true))
+  try {
+    await publishFile(path, encodeText(request.text, eol, request.bom === true), original)
+  } catch (error) {
+    if (error instanceof SaveTargetChanged && error.mtimeMs !== null && !request.overwrite) {
+      return { status: 'conflict', diskMtimeMs: error.mtimeMs }
+    }
+    throw error
+  }
   const stat = await fs.stat(path)
   return { status: 'saved', mtimeMs: stat.mtimeMs }
 }
@@ -294,10 +301,11 @@ export async function listDir(dir: string): Promise<DirEntry[]> {
 }
 
 /** Walks a workspace for quick open. Symlinked folders are not followed. */
-export async function listFiles(root: string, limit = MAX_LISTED_FILES): Promise<FileList> {
+export async function listFiles(root: string, limit = MAX_LISTED_FILES, signal?: AbortSignal): Promise<FileList> {
   const files: string[] = []
   const stack = [root]
   while (stack.length > 0) {
+    signal?.throwIfAborted()
     const dir = stack.pop()!
     let dirents
     try {

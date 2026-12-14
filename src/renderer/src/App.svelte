@@ -12,7 +12,9 @@
   import CompareView from './components/CompareView.svelte'
   import ExportDialog from './components/ExportDialog.svelte'
   import Outline from './components/Outline.svelte'
+  import FolderIconPicker from './components/FolderIconPicker.svelte'
   import Picker from './components/Picker.svelte'
+  import PluginGlyph from './components/PluginGlyph.svelte'
   import Prompt from './components/Prompt.svelte'
   import Sidebar from './components/Sidebar.svelte'
   import NotesPanel from './components/NotesPanel.svelte'
@@ -48,7 +50,10 @@
   import WebView from './components/WebView.svelte'
   import GraphView from './components/GraphView.svelte'
 
-  let themeApplied = false
+  let visualKey: string | null = null
+  let appliedPalette: string | null = null
+  let diagramKey: string | null = null
+  let geometryKey: string | null = null
 
   $effect(() => {
     document.title = tabs.active ? tabs.active.title + ' · xxpang' : 'xxpang'
@@ -56,41 +61,56 @@
 
   $effect(() => {
     const theme = app.theme
-    const tokens = deriveTokens(theme)
-    const tableStyle = resolveTableStyle(app.settings.tableStyle, theme)
-    const codeStyle = resolveCodeStyle(app.settings.codeStyle, theme)
     const settings = app.settings
-    // One update for everything the theme touches, cross-faded as a whole.
+    const palette = JSON.stringify([theme.id, settings.accentColor])
+    const tableStyle = resolveTableStyle(settings.tableStyle, theme)
+    const codeStyle = resolveCodeStyle(settings.codeStyle, theme)
+    const backdrop = settings.backgroundImage
+      ? [settings.backgroundImage, settings.backgroundFit, settings.backgroundOpacity, settings.backgroundBlur,
+          settings.glassOpacity, settings.glassBlur, settings.glassContent]
+      : null
+    const preview = app.info.platform === 'linux' && ui.imagePreviewOpen
+    const next = JSON.stringify([palette, tableStyle, codeStyle, backdrop, preview])
+    // Preferences are replaced both on changes and when the save is echoed.
+    // Don't rewrite the palette, title bar or start a snapshot for those echoes.
+    if (visualKey === next) return
+    visualKey = next
+    const tokens = deriveTokens(theme)
+    const animate = appliedPalette !== null && appliedPalette !== palette &&
+      (!app.info.smoke || app.info.smokeAnimate === true)
     switchTheme(() => {
+      if (visualKey !== next) return
       applyTokens(theme, tokens)
       applyBackdrop(theme, settings)
-      // Tables follow the theme's style unless the user picked one.
       document.documentElement.dataset.table = tableStyle
       document.documentElement.dataset.code = codeStyle
-    }, themeApplied && (!app.info.smoke || app.info.smokeAnimate === true))
-    themeApplied = true
-    // The frame token is the painted toolbar color, including flat themes.
-    // With glass enabled, let the toolbar show through the native buttons.
-    send('window:title-bar', {
-      color: settings.backgroundImage ? '#00000000' : tokens['--retro-frame'],
-      symbolColor: theme.text
+      appliedPalette = palette
+    }, animate)
+    if (app.info.platform === 'linux') send('window:title-bar', {
+      color: preview || settings.backgroundImage ? '#00000000' : tokens['--retro-frame'],
+      symbolColor: preview ? '#656377' : theme.text
     })
   })
 
   $effect(() => {
-    const { fontFamily, codeFontFamily, fontSize, lineHeight, editorWidth, alignLeft } = app.settings
-    const style = document.documentElement.style
-    // Diagrams bake in theme colors and the font: redraw them on change.
-    if (setDiagramStyle({ theme: app.theme, fontFamily })) {
-      tabs.view?.dispatch({ effects: refreshDiagrams.of(null) })
+    const { fontFamily, codeFontFamily, fontSize, lineHeight, editorWidth, alignLeft, accentColor } = app.settings
+    const theme = app.theme
+    const nextDiagram = JSON.stringify([theme.id, accentColor, fontFamily])
+    if (diagramKey !== nextDiagram) {
+      diagramKey = nextDiagram
+      if (setDiagramStyle({ theme, fontFamily })) untrack(() => tabs.view?.dispatch({ effects: refreshDiagrams.of(null) }))
     }
+    const nextGeometry = JSON.stringify([fontFamily, codeFontFamily, fontSize, lineHeight, editorWidth, alignLeft])
+    if (geometryKey === nextGeometry) return
+    geometryKey = nextGeometry
+    const style = document.documentElement.style
     style.setProperty('--font-editor', fontFamily)
     style.setProperty('--font-code', codeFontFamily)
     style.setProperty('--editor-font-size', `${fontSize}px`)
     style.setProperty('--editor-line-height', String(lineHeight))
     style.setProperty('--editor-width', `${editorWidth}px`)
     document.documentElement.classList.toggle('align-left', alignLeft)
-    tabs.view?.requestMeasure()
+    untrack(() => tabs.view?.requestMeasure())
   })
 
   // The sidebar follows the document in front: a note shows the notes list,
@@ -105,6 +125,10 @@
       app.sidebarView = view
       if (view === 'notes' && !notes.loaded) void notes.refresh()
     })
+  })
+
+  $effect(() => {
+    if (app.ready && !app.settings.rememberReadingPosition) untrack(() => tabs.clearReadingPositions())
   })
 
   // Pure WYSIWYG (Settings › 编辑器): hide Markdown marks even at the cursor.
@@ -160,7 +184,7 @@
     if (!hasFiles(event)) return
     event.preventDefault()
     event.stopPropagation()
-    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
+    if (event.dataTransfer) event.dataTransfer.dropEffect = ui.imagePreviewOpen ? 'none' : 'copy'
   }
 
   function onDrop(event: DragEvent) {
@@ -174,6 +198,7 @@
     if (!hasFiles(event) || !event.dataTransfer) return
     event.preventDefault()
     event.stopPropagation()
+    if (ui.imagePreviewOpen) return
     const files = event.dataTransfer.files
     // Pictures dropped onto the note go into the note (reading mode too).
     const images = files.length > 0 && imageFiles(files).length === files.length
@@ -189,6 +214,7 @@
 
 <div
   class="app"
+  style:--caption-width="clamp(78px, 30vw, 138px)"
   class:inactive={!app.windowFocused}
   style:--ribbon-width="{RIBBON_WIDTH}px"
   role="application"
@@ -196,7 +222,20 @@
   ondropcapture={onDrop}
 >
   <Backdrop />
-  <div class="workbench" class:sidebar-floating={app.sidebarFloating} inert={ui.settingsOpen}>
+  {#if app.info.platform === 'win32' && !ui.imagePreviewOpen}
+    <div class="window-buttons">
+      <button aria-label="最小化" onclick={() => send('window:caption', 'minimize')}>
+        <svg width="12" height="12"><path d="M1 6.5h10" /></svg>
+      </button>
+      <button aria-label="最大化或还原" onclick={() => send('window:caption', 'maximize')}>
+        <svg width="12" height="12"><path d="M1.5 1.5h9v9h-9z" /></svg>
+      </button>
+      <button aria-label="关闭窗口" onclick={() => send('window:caption', 'close')}>
+        <svg width="12" height="12"><path d="M1 1l10 10M11 1 1 11" /></svg>
+      </button>
+    </div>
+  {/if}
+  <div class="workbench" class:sidebar-floating={app.sidebarFloating} inert={ui.settingsOpen || ui.imagePreviewOpen}>
     <Ribbon />
     {#if app.sidebarVisible}
       {#if app.sidebarView === 'notes'}
@@ -227,8 +266,12 @@
               <GraphView {tab} active={tab.id === tabs.activeId} />
             {:else if tab.viewer && tab.id === tabs.activeId}
               <div class="plugin-disabled">
-                <p>此标签页使用的插件已关闭。</p>
-                <button class="btn" onclick={openPluginSettings}>打开插件设置</button>
+                <section class="plugin-disabled-card">
+                  <PluginGlyph id={tab.viewer.type === 'web' ? 'webview' : tab.viewer.type} size={42} />
+                  <h2>此插件已关闭</h2>
+                  <p>在设置中重新启用，即可继续查看这份内容。</p>
+                  <button class="btn" onclick={openPluginSettings}>打开插件设置</button>
+                </section>
               </div>
             {/if}
           {/each}
@@ -247,6 +290,9 @@
     </div>
   </div>
   <Picker />
+  {#if ui.folderIconTarget}
+    {#key ui.folderIconTarget}<FolderIconPicker path={ui.folderIconTarget} />{/key}
+  {/if}
   <Prompt />
   <ExportDialog />
   <SettingsPanel />
@@ -261,9 +307,44 @@
 </div>
 
 <style>
+  .window-buttons {
+    position: fixed;
+    top: 0;
+    right: 0;
+    z-index: 10;
+    display: flex;
+    width: var(--caption-width);
+    background: var(--bg-toolbar);
+    border-bottom: 1px solid var(--separator);
+    height: var(--titlebar-height);
+    -webkit-app-region: no-drag;
+  }
+  .window-buttons button {
+    -webkit-app-region: no-drag;
+    display: grid;
+    place-items: center;
+    flex: 1;
+    padding: 0;
+    border: 0;
+    color: var(--text-primary);
+    background: transparent;
+    stroke: currentColor;
+    fill: none;
+  }
+  .window-buttons button:hover {
+    background: var(--bg-hover);
+  }
+  .window-buttons button:last-child:hover {
+    background: #c42b1c;
+    color: white;
+  }
   .app {
     height: 100%;
     background: var(--bg-primary);
+  }
+
+  .app:has(:global([role="dialog"])) .workbench :global(:is(.toolbar, .drag-space, .group.unavailable, .titlebar, .ribbon .top)) {
+    -webkit-app-region: no-drag;
   }
 
   .workbench {
@@ -306,7 +387,8 @@
     inset: 0;
     z-index: 5;
     border: 0;
-    background: transparent;
+    /* A quiet shade distinguishes an overlay from a docked panel at high zoom. */
+    background: color-mix(in srgb, var(--text-primary) 5%, transparent);
   }
 
   .main {
@@ -321,13 +403,26 @@
     justify-items: center;
     align-content: center;
     height: 100%;
-    gap: 10px;
+    overflow: auto;
+    padding: 16px;
     color: var(--text-secondary);
   }
 
-  .plugin-disabled p {
-    margin: 0;
+  .plugin-disabled-card {
+    display: grid;
+    justify-items: center;
+    gap: 8px;
+    padding: 18px;
+    max-width: 100%;
+    text-align: center;
+    background: var(--paper-control);
+    border: 1px solid var(--paper-control-edge);
+    border-radius: var(--radius-lg);
   }
+
+  .plugin-disabled :is(h2, p) { margin: 0; }
+  .plugin-disabled h2 { font-size: 16px; color: var(--text-primary); }
+  .plugin-disabled .btn { margin-top: 4px; }
 
   .tab-detach-hint {
     position: absolute;

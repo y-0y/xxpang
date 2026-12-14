@@ -365,10 +365,10 @@ function stylesheet(style: ExportStyle): string {
   }
   h1, h2, h3, h4, h5, h6 { color: var(--heading); font-weight: 700; line-height: 1.3; margin: 1.2em 0 0.5em; break-after: avoid; }
   /* xxpang's Markdown look, as in the editor (editor/live-preview.ts). */
-  h1 { font-size: 1.8em; letter-spacing: -0.01em; margin-top: 0.4em; padding-bottom: 0.4em; background: linear-gradient(90deg, var(--accent), transparent) left bottom / 84px 3px no-repeat; }
+  h1 { font-size: 1.8em; letter-spacing: -0.01em; margin-top: 0.4em; padding-bottom: 0.4em; background: linear-gradient(color-mix(in srgb, var(--accent) 70%, var(--heading)), color-mix(in srgb, var(--accent) 70%, var(--heading))) left bottom / 38px 2px no-repeat; }
   h2, h3 { position: relative; }
   h2 { font-size: 1.45em; }
-  h2::before { content: ''; position: absolute; left: -12px; top: 0.2em; width: 4px; height: 0.9em; border-radius: 2px; background: linear-gradient(var(--accent), color-mix(in srgb, var(--accent) 45%, transparent)); }
+  h2::before { content: ''; position: absolute; left: -12px; top: 0.2em; width: 2px; height: 0.9em; border-radius: 1px; background: var(--accent); }
   h3 { font-size: 1.22em; }
   h3::before { content: ''; position: absolute; left: -11px; top: calc(0.65em - 3px); width: 6px; height: 6px; border-radius: 50%; background: color-mix(in srgb, var(--accent) 75%, transparent); }
   h4 { font-size: 1.08em; }
@@ -410,9 +410,9 @@ function stylesheet(style: ExportStyle): string {
   hr { position: relative; height: 1em; margin: 1.4em 0; border: none; background: linear-gradient(90deg, transparent, var(--hr) 22%, var(--hr) 78%, transparent) center / 100% 1px no-repeat; overflow: visible; }
   hr::after { content: ''; position: absolute; top: 50%; left: 50%; width: 7px; height: 7px; border-radius: 1.5px; background: var(--accent); box-shadow: 0 0 0 5px var(--bg-primary); transform: translate(-50%, -50%) rotate(45deg); }
   /* xxpang's table style, as in the editor (editor/tables.ts). */
-  table { width: 100%; border-collapse: separate; border-spacing: 0; overflow-wrap: break-word; word-break: normal; margin: 0.9em 0; border: 1px solid color-mix(in srgb, var(--accent) 16%, var(--border-primary)); border-radius: 12px; overflow: hidden; font-size: 0.94em; line-height: 1.55; font-variant-numeric: tabular-nums; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 6px 18px -10px color-mix(in srgb, var(--accent) 45%, transparent); break-inside: auto; }
+  table { width: 100%; border-collapse: separate; border-spacing: 0; overflow-wrap: break-word; word-break: normal; margin: 0.9em 0; border: 1px solid var(--border-primary); border-radius: 7px; overflow: hidden; font-size: 0.94em; line-height: 1.55; font-variant-numeric: tabular-nums; break-inside: auto; }
   th, td { padding: 8px 16px; text-align: left; vertical-align: top; }
-  th { font-size: 0.88em; font-weight: 700; letter-spacing: 0.03em; color: var(--heading); background: linear-gradient(color-mix(in srgb, var(--accent) 13%, var(--bg-primary)), color-mix(in srgb, var(--accent) 7%, var(--bg-primary))); border-bottom: 2px solid color-mix(in srgb, var(--accent) 50%, transparent); }
+  th { font-size: 0.88em; font-weight: 700; letter-spacing: 0.03em; color: var(--heading); background: color-mix(in srgb, var(--accent) 6%, var(--bg-primary)); border-bottom: 1px solid color-mix(in srgb, var(--accent) 18%, var(--border-primary)); }
   th + th { box-shadow: inset 1px 0 0 color-mix(in srgb, var(--accent) 18%, transparent); }
   td { border-bottom: 1px solid color-mix(in srgb, var(--border-primary) 65%, transparent); }
   td:first-child { font-weight: 500; color: var(--text-bright); }

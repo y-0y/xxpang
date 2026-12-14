@@ -74,7 +74,7 @@ export class UiScaleController {
     const height = Math.round((this.titleBarHeight + 1) * factor) - 1
     try {
       if (process.platform === 'darwin') window.setWindowButtonPosition({ x: 14, y: Math.round(13 + (height - this.titleBarHeight) / 2) })
-      else window.setTitleBarOverlay({ height })
+      else if (process.platform !== 'win32') window.setTitleBarOverlay({ height })
     } catch {
       // The window was created without an overlay.
     }

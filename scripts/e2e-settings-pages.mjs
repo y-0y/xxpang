@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import electron from 'electron'
 
 const [shotDir, theme = 'sage', width = '1500', height = '1000'] = process.argv.slice(2)
+if (shotDir) mkdirSync(shotDir, { recursive: true })
 const root = mkdtempSync(join(tmpdir(), 'xxpang-sshots-'))
 const config = join(root, 'config'); mkdirSync(config)
 const dark = ['drafting', 'slate', 'retroma', 'wasp', 'sujian'].includes(theme)
@@ -36,7 +37,7 @@ try {
   await main.eval(`${W}.setBounds({ x: 0, y: 0, width: ${width}, height: ${height} }), ${W}.show()`)
   await until(() => page.eval("!!document.querySelector('.ribbon')"))
   await sleep(400)
-  const gear = '.ribbon .bottom .tool'
+  const gear = '.ribbon button[aria-label="设置"]'
   const panel = '.window[role="dialog"]'
   const key = async (key, windowsVirtualKeyCode, modifiers = 0) => {
     for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode, modifiers })
@@ -60,7 +61,7 @@ try {
   check('Esc 关闭设置并将焦点还给齿轮', await page.eval(`!document.querySelector('${panel}') && document.activeElement.matches('${gear}')`))
   await page.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', code: 'Comma', ctrlKey: true, cancelable: true }))`); await sleep(500)
   const names = await page.eval(`[...document.querySelectorAll('.nav-item')].map((b) => b.textContent.trim())`)
-  check('七个页面', names.join() === '外观,背景与玻璃,编辑器,文件,快捷键,插件,高级', names.join())
+  check('按工作台、文档、工具组织的八个页面', names.join() === '界面外观,窗口材质,文档排版,阅读与编辑,文件与存储,快捷键,插件,高级', names.join())
   const scroller = "document.querySelector('.content .scroll')"
   for (const [i, name] of names.entries()) {
     await page.eval(`document.querySelectorAll('.nav-item')[${i}].click()`); await sleep(400)
@@ -76,31 +77,42 @@ try {
     // Leave the page scrolled down, so the next page must reset it.
     await page.eval(`${scroller}.scrollTop = 99999`)
   }
-  // Nav: every page has its own icon hue; the open one is tinted, not filled.
+  // Navigation uses neutral ink; the active item is differentiated by tint and a rule, not a rainbow.
   const nav = await page.eval(`(() => {
     const icons = [...document.querySelectorAll('.nav-icon')].map((i) => getComputedStyle(i).color)
     const on = document.querySelector('.nav-item.on')
     return { distinct: new Set(icons).size, count: icons.length, onBg: getComputedStyle(on).backgroundColor, accent: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() }
   })()`)
-  check('导航每页一种图标颜色', nav.distinct === nav.count && nav.count === 7, JSON.stringify(nav))
+  check('导航只用中性色与选中态', nav.distinct <= 2 && nav.count === 8, JSON.stringify(nav))
 
   // Accent: the theme's own, then a preset, then back.
   await page.eval(`[...document.querySelectorAll('.nav-item')][0].click()`); await sleep(300)
   const accentVar = () => page.eval(`getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()`)
   const own = await accentVar()
-  const options = await page.eval(`[...document.querySelectorAll('.accents [role=radio]')].map((b) => b.getAttribute('aria-label') ?? b.textContent.trim()).join()`)
-  check('强调色：跟随主题 + 6 种', options === '跟随主题,鼠尾草,雾蓝,薰衣草,藕粉,琥珀,石墨', options)
+  const options = await page.eval(`[...document.querySelectorAll('.accents input[type=radio]')].map((b) => b.getAttribute('aria-label') ?? b.textContent.trim()).join()`)
+  check('强调色：跟随主题 + 6 种', options === '跟随主题,鼠尾草,雾蓝,岩紫,陶粉,麦褐,石墨', options)
   await page.eval(`document.querySelector('.accents [aria-label="雾蓝"]').click()`); await sleep(500)
   const mist = await accentVar()
-  check('选「雾蓝」后整个界面的主色随之改变', mist === (dark ? '#8cbae9' : '#3e6a8c') && mist !== own, `${own} -> ${mist}`)
+  check('选「雾蓝」后整个界面的主色随之改变', mist === (dark ? '#8cb0cc' : '#3a5c75') && mist !== own, `${own} -> ${mist}`)
   await sleep(500)
   check('强调色保存到 settings.yaml', /^accentColor: mist$/m.test(readFileSync(join(config, 'settings.yaml'), 'utf8')))
   if (shotDir) {
-    const { data } = await page.send('Page.captureScreenshot', { format: 'png' })
+    // Capture only the settings dialog, never the user's file tree underneath.
+    const clip = await page.eval(`(() => { const {x,y,width,height} = document.querySelector('${panel}').getBoundingClientRect(); return {x,y,width,height,scale:1} })()`)
+    const { data } = await page.send('Page.captureScreenshot', { format: 'png', clip })
     writeFileSync(join(shotDir, 'accent.png'), Buffer.from(data, 'base64'))
   }
   await page.eval(`document.querySelector('.accent-follow').click()`); await sleep(400)
   check('「跟随主题」恢复主题自己的颜色', (await accentVar()) === own, await accentVar())
+  await page.eval("document.querySelector('.accent-follow input').focus()")
+  await key('ArrowRight', 39)
+  check('方向键选择下一色并聚焦', await until(() => page.eval("document.activeElement.matches('.accents input[value=sage]:checked')")))
+  await key('ArrowLeft', 37)
+  check('方向键回到跟随主题', await until(() => page.eval("document.activeElement.matches('.accent-follow input:checked')")))
+  await key('Tab', 9)
+  check('一组色卡只占一次 Tab', await page.eval("!document.activeElement.closest('.accents')"))
+  await page.eval(`document.querySelector('.nav-item[data-section=typography]').click()`)
+  await until(() => page.eval("Boolean(document.querySelector('.code-preview')?.srcdoc)"))
   // Table and code block styles: options, live preview, applied and saved.
   const seg = (label) => `[...document.querySelectorAll('.segmented')].find((g) => g.getAttribute('aria-label') === ${JSON.stringify(label)})`
   const opts = (label) => page.eval(`[...${seg(label)}.querySelectorAll('button')].map((b) => b.textContent.trim()).join()`)

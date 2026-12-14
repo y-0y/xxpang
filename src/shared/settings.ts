@@ -63,6 +63,8 @@ export interface Settings {
   /** Edit mode hides Markdown marks even under the cursor (pure WYSIWYG). */
   wysiwygStrict: boolean
   autoSave: boolean
+  rememberReadingPosition: boolean
+  draftRecovery: boolean
   autoSaveDelayMs: number
   /** With a folder open, files dragged in from outside are copied into it (else just opened). */
   importOnDrop: boolean
@@ -100,6 +102,7 @@ export interface Settings {
   pluginAnchor: boolean
   /** Plugin: manually mark the reading status of local files. */
   pluginReadingStatus: boolean
+  pluginDocumentTasks: boolean
   /** Folder for Notes; empty: `Documents\xxpang Notes`. */
   notesDir: string
   /** Own shortcuts for commands, by command id ('' = none); unlisted commands keep their default. */
@@ -131,6 +134,8 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   defaultMode: 'reading',
   wysiwygStrict: false,
   autoSave: true,
+  rememberReadingPosition: true,
+  draftRecovery: true,
   autoSaveDelayMs: 2000,
   importOnDrop: true,
   fileSort: 'name-asc',
@@ -151,6 +156,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   pluginGraph: true,
   pluginAnchor: true,
   pluginReadingStatus: true,
+  pluginDocumentTasks: true,
   notesDir: '',
   shortcuts: Object.freeze({}) as Record<string, string>,
   toggleWindowShortcut: 'Mod-Alt-x'
@@ -232,6 +238,8 @@ export function normalizeSettings(raw: unknown): Settings {
     defaultMode: documentMode(input.defaultMode, input.livePreview),
     wysiwygStrict: bool(input.wysiwygStrict, DEFAULT_SETTINGS.wysiwygStrict),
     autoSave: bool(input.autoSave, DEFAULT_SETTINGS.autoSave),
+    rememberReadingPosition: bool(input.rememberReadingPosition, DEFAULT_SETTINGS.rememberReadingPosition),
+    draftRecovery: bool(input.draftRecovery, DEFAULT_SETTINGS.draftRecovery),
     autoSaveDelayMs: numberIn(input.autoSaveDelayMs, 'autoSaveDelayMs'),
     importOnDrop: bool(input.importOnDrop, DEFAULT_SETTINGS.importOnDrop),
     fileSort: FILE_SORTS.includes(input.fileSort as FileSort) ? (input.fileSort as FileSort) : DEFAULT_SETTINGS.fileSort,
@@ -262,6 +270,7 @@ export function normalizeSettings(raw: unknown): Settings {
     pluginData: bool(input.pluginData, DEFAULT_SETTINGS.pluginData),
     pluginGraph: bool(input.pluginGraph, DEFAULT_SETTINGS.pluginGraph),
     pluginAnchor: bool(input.pluginAnchor, DEFAULT_SETTINGS.pluginAnchor),
+    pluginDocumentTasks: bool(input.pluginDocumentTasks, DEFAULT_SETTINGS.pluginDocumentTasks),
     pluginReadingStatus: bool(input.pluginReadingStatus, DEFAULT_SETTINGS.pluginReadingStatus),
     notesDir: absoluteDir(input.notesDir),
     shortcuts: normalizeShortcuts(input.shortcuts),

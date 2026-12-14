@@ -5,12 +5,11 @@
 // every style. Throwaway config, cache and file.
 // Usage (after `npm run build`): node scripts/e2e-looks.mjs
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-const root = join(tmpdir(), 'xxpang-e2e', 'looks')
-rmSync(root, { recursive: true, force: true })
+const root = mkdtempSync(join(tmpdir(), 'xxpang-e2e-looks-'))
 const doc = join(root, 'looks.md')
 mkdirSync(root, { recursive: true })
 writeFileSync(
@@ -33,8 +32,10 @@ const measure = (click) => `(async () => {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   for (let i = 0; i < 40 && !document.querySelector('.cm-lp-table-wrap table'); i++) await wait(250)
   if (${JSON.stringify(click ?? null)}) {
-    document.querySelector('.ribbon .bottom .tool').click()
+    document.querySelector('.ribbon button[aria-label="设置"]').click()
     await wait(500)
+    document.querySelector('.nav-item[data-section=typography]').click()
+    await wait(120)
     const group = document.querySelector('[role="radiogroup"][aria-label="表格样式"]')
     ;[...group.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(click)}).click()
     await wait(500)
@@ -125,8 +126,10 @@ check('choosing 网格 in Settings switches tables live', live.table === 'grid' 
 const PREVIEW = `(async () => {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   for (let i = 0; i < 40 && !document.querySelector('.cm-lp-table-wrap table'); i++) await wait(250)
-  document.querySelector('.ribbon .bottom .tool').click()
+  document.querySelector('.ribbon button[aria-label="设置"]').click()
   await wait(500)
+  document.querySelector('.nav-item[data-section=typography]').click()
+  await wait(120)
   const group = document.querySelector('[role="radiogroup"][aria-label="表格样式"]')
   const frame = () => document.querySelector('iframe.table-preview')
   const look = async () => {
@@ -160,7 +163,7 @@ const PREVIEW = `(async () => {
   check('settings show a live table preview', Boolean(p['简约'] && p['网格'] && p['卡片']), JSON.stringify(p))
   check('preview follows 简约 (rules, square corners, no dividers)', p['简约']?.radius === '0px' && px(p['简约']?.divider) === 0 && px(p['简约']?.top) > 1)
   check('preview follows 网格 (column dividers)', px(p['网格']?.divider) > 0 && p['网格']?.radius === '6px')
-  check('preview follows 卡片 (rounded card)', p['卡片']?.radius === '12px' && px(p['卡片']?.divider) === 0)
+  check('preview follows 卡片 (rounded card)', px(p['卡片']?.radius) > px(p['网格']?.radius) && px(p['卡片']?.divider) === 0)
   check('preview follows 跟随主题 (素笺 → grid)', px(p['跟随主题']?.divider) > 0)
 }
 

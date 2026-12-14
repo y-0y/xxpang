@@ -3,6 +3,7 @@ import type { KeyBinding } from '@codemirror/view'
 import { EditorSelection } from '@codemirror/state'
 import { markCellInput, selectedCellRange } from '../editor/tables'
 import type { DirEntry, OpenPaths } from '../../../shared/ipc'
+import { offerDraftRecovery } from './draft-recovery'
 import { ApiError, call, errorMessage, isNotFound, listen, pathForFile, send } from '../lib/api'
 import { chooseImportDir } from '../lib/drop'
 import { tabMenu } from '../lib/tab-menu'
@@ -61,6 +62,7 @@ export async function initialize(keymap: readonly KeyBinding[], runCommand: (id:
       onCommand: runCommand,
       onImages: (files, pos) => void insertImages(files.map((file) => ({ file, path: pathForFile(file) || null })), pos)
     })
+    listen('history:move-warning', () => ui.toast('文件已改名或移动，但部分版本历史未能迁移。', 'warning', 10000))
     listen('fs:events', (events) => {
       workspace.handleFsEvents(events)
       tabs.handleFsEvents(events)
@@ -84,10 +86,10 @@ export async function initialize(keymap: readonly KeyBinding[], runCommand: (id:
       if (app.tabDragToken === token) app.tabDragToken = null
       void tabs.transferToWindow(tabId, token)
     })
-    listen('tab:receive', ({ token, before, snapshot }) => {
+    listen('tab:receive', async ({ token, before, snapshot }) => {
       let ok = false
       try {
-        ok = tabs.receiveTransfer(snapshot, before)
+        ok = await tabs.receiveTransfer(snapshot, before)
         if (!ok) ui.toast('这个窗口已打开同一文件，原来的标签页仍在。', 'info')
       } catch (error) {
         ui.toast('无法接收标签页：' + errorMessage(error), 'error')
@@ -136,6 +138,7 @@ export async function initialize(keymap: readonly KeyBinding[], runCommand: (id:
   } finally {
     app.ready = true
     send('app:ready', undefined)
+    void offerDraftRecovery(true)
   }
 }
 
@@ -387,17 +390,41 @@ export async function requestClose(): Promise<void> {
   tabs.commitCellEdit()
   await tabs.flushNoteAutosaves()
   const dirty = tabs.list.filter((tab) => tab.dirty)
+  const discardable = new Map(dirty.map(tab => [tab.id, tabs.stateOf(tab.id)?.doc]))
+  let discard = false
   if (dirty.length > 0) {
     const choice = await ui.confirmUnsaved(dirty.map((tab) => tab.title))
     if (choice === 'cancel') return
+    discard = choice === 'discard'
     if (choice === 'save') {
       for (const tab of dirty) {
         tabs.activate(tab.id)
-        if (!(await tabs.save(tab.id))) return
+        if (!(await tabs.save(tab.id)) || tab.dirty) return
       }
     }
   }
   await app.flushSettings()
+  // Closing dialogs and saves are asynchronous. Refuse to discard new edits.
+  const freshEdits = () => tabs.list.some(t => t.dirty &&
+    (!discard || !discardable.has(t.id) || discardable.get(t.id) !== tabs.stateOf(t.id)?.doc))
+  if (freshEdits()) {
+    ui.toast('关闭期间文档有新修改，窗口已保留。', 'info')
+    return
+  }
+  try {
+    await tabs.clearWindowDrafts()
+    if (freshEdits()) {
+      await tabs.checkpointDirtyWindow()
+      ui.toast('关闭期间文档有新修改，窗口已保留。', 'info')
+      return
+    }
+  }
+  catch (error) {
+    // Do not report a clean discard when a private recovery copy still exists.
+    ui.toast('恢复副本清理失败，窗口尚未关闭：' + errorMessage(error), 'error')
+    return
+  }
+  tabs.flushReadingPosition()
   flushSession()
   send('app:confirm-close', undefined)
 }
@@ -601,10 +628,10 @@ export async function copyPath(path: string | null | undefined): Promise<void> {
 
 export async function createEntry(dir: string, kind: 'file' | 'folder'): Promise<void> {
   const name = await ui.ask({
-    title: kind === 'file' ? 'New file' : 'New folder',
+    title: kind === 'file' ? '新建文件' : '新建文件夹',
     value: '',
-    placeholder: kind === 'file' ? 'notes.md' : 'Folder name',
-    confirmLabel: 'Create'
+    placeholder: kind === 'file' ? '笔记.md' : '文件夹名称',
+    confirmLabel: '新建'
   })
   if (!name) return
   try {
@@ -615,17 +642,17 @@ export async function createEntry(dir: string, kind: 'file' | 'folder'): Promise
     workspace.selected = path
     if (kind === 'file') await tabs.openPath(path)
   } catch (error) {
-    ui.toast(`Couldn't create "${name}": ${errorMessage(error)}`, 'error')
+    ui.toast(`无法新建“${name}”：${errorMessage(error)}`, 'error')
   }
 }
 
 export async function renameEntry(entry: DirEntry): Promise<void> {
   const dot = entry.kind === 'file' ? entry.name.lastIndexOf('.') : -1
   const name = await ui.ask({
-    title: entry.kind === 'dir' ? 'Rename folder' : 'Rename file',
+    title: entry.kind === 'dir' ? '重命名文件夹' : '重命名文件',
     value: entry.name,
     selectRange: [0, dot > 0 ? dot : entry.name.length],
-    confirmLabel: 'Rename'
+    confirmLabel: '重命名'
   })
   if (!name || name === entry.name) return
   try {
@@ -633,11 +660,11 @@ export async function renameEntry(entry: DirEntry): Promise<void> {
     tabs.retargetPaths(entry.path, newPath)
     await workspace.retargetExpanded(entry.path, newPath)
     workspace.retargetStars(entry.path, newPath)
-    workspace.retargetFolderIcons(entry.path, newPath)
     await workspace.refresh([dirname(entry.path)])
+    workspace.retargetFolderIcons(entry.path, newPath)
     workspace.selected = newPath
   } catch (error) {
-    ui.toast(`Couldn't rename "${entry.name}": ${errorMessage(error)}`, 'error')
+    ui.toast(`无法重命名“${entry.name}”：${errorMessage(error)}`, 'error')
   }
 }
 
@@ -692,11 +719,11 @@ export async function moveEntryTo(
     tabs.retargetPaths(path, target)
     await workspace.retargetExpanded(path, target)
     workspace.retargetStars(path, target)
-    workspace.retargetFolderIcons(path, target)
   }
   const root = workspace.root
   if (root && !samePath(dir, root) && isInside(dir, root)) await workspace.expand(dir)
   await workspace.refresh(copy ? [dir] : [dirname(path), dir])
+  if (!copy) workspace.retargetFolderIcons(path, target)
   workspace.selected = target
   if (options.undoable !== false) {
     const from = dirname(path)
@@ -768,8 +795,8 @@ export async function trashEntry(entry: DirEntry): Promise<void> {
     await call('fs:trash', entry.path)
     tabs.markMissingUnder(entry.path)
     workspace.unstarUnder(entry.path)
-    workspace.forgetFolderIcons(entry.path)
     await workspace.refresh([dirname(entry.path)])
+    workspace.forgetFolderIcons(entry.path)
   } catch (error) {
     ui.toast(`Couldn't move "${entry.name}" to the ${trashName()}: ${errorMessage(error)}`, 'error')
   }
@@ -780,27 +807,27 @@ export function entryMenu(entry: DirEntry | null): MenuEntry[] {
   if (!entry) {
     if (!root) return []
     return [
-      { label: 'New File…', run: () => void createEntry(root, 'file') },
-      { label: 'New Folder…', run: () => void createEntry(root, 'folder') },
+      { label: '新建文件…', run: () => void createEntry(root, 'file') },
+      { label: '新建文件夹…', run: () => void createEntry(root, 'folder') },
       'separator',
-      { label: 'Refresh', run: () => void workspace.refresh() },
-      { label: `Reveal in ${fileManagerName()}`, run: () => void call('shell:reveal', root) }
+      { label: '刷新', run: () => void workspace.refresh() },
+      { label: (app.isMac ? '在访达中显示' : '在文件管理器中显示'), run: () => void call('shell:reveal', root) }
     ]
   }
   const common: MenuEntry[] = [
     'separator',
-    { label: 'Rename…', hint: 'F2', run: () => void renameEntry(entry) },
+    { label: '重命名…', hint: 'F2', run: () => void renameEntry(entry) },
     { label: '移动到…', run: () => pickMoveTarget(entry) },
-    { label: `Move to ${trashName()}`, hint: 'Del', danger: true, run: () => void trashEntry(entry) },
+    { label: (app.isMac ? '移到废纸篓' : '移到回收站'), hint: 'Del', danger: true, run: () => void trashEntry(entry) },
     'separator',
-    { label: `Reveal in ${fileManagerName()}`, run: () => void call('shell:reveal', entry.path) },
-    { label: 'Copy Path', run: () => void copyPath(entry.path) }
+    { label: (app.isMac ? '在访达中显示' : '在文件管理器中显示'), run: () => void call('shell:reveal', entry.path) },
+    { label: '复制路径', run: () => void copyPath(entry.path) }
   ]
   if (entry.kind === 'dir') {
     return [
-      { label: 'New File…', run: () => void createEntry(entry.path, 'file') },
-      { label: 'New Folder…', run: () => void createEntry(entry.path, 'folder') },
-      { label: '换个图标', run: () => workspace.rerollFolderIcon(entry.path) },
+      { label: '新建文件…', run: () => void createEntry(entry.path, 'file') },
+      { label: '新建文件夹…', run: () => void createEntry(entry.path, 'folder') },
+      { label: '选择文件夹图标…', run: () => { ui.folderIconTarget = entry.path } },
       ...common
     ]
   }
@@ -808,7 +835,7 @@ export function entryMenu(entry: DirEntry | null): MenuEntry[] {
     ? [{ label: `与当前文件比较 · ${tabs.active?.title}`, run: () => void compareFileWithActive(entry.path) }]
     : []
   return [
-    { label: 'Open', run: () => void tabs.openPath(entry.path) },
+    { label: '打开', run: () => void tabs.openPath(entry.path) },
     ...(isMarkdownPath(entry.path) ? [{ label: '在新窗口打开', run: () => void openMarkdownWindow(entry.path) }] : []),
     {
       label: workspace.isStarred(entry.path) ? '取消星标' : '添加星标',
@@ -916,7 +943,7 @@ export async function dropImagesIntoNote(files: FileList, x: number, y: number):
  * mode, so the paste reaches the window. Edit mode pastes in the editor.
  */
 function onWindowPaste(event: ClipboardEvent): void {
-  if (event.defaultPrevented || tabs.active?.mode !== 'reading' || !tabs.view) return
+  if (event.defaultPrevented || ui.imagePreviewOpen || ui.settingsOpen || tabs.active?.mode !== 'reading' || !tabs.view) return
   const target = event.target as HTMLElement | null
   if (target?.closest?.('input, textarea, [contenteditable="true"]')) return
   const files = imageFiles(event.clipboardData?.files ?? [])

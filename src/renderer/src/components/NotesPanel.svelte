@@ -14,6 +14,7 @@
   // The note in front is always in sight, also when it was opened elsewhere
   // (a tab, Go to File) or the list was just shown.
   let panel: HTMLElement | undefined = $state()
+  let searchInput: HTMLInputElement | undefined = $state()
   $effect(() => {
     const path = notes.activePath
     void notes.list
@@ -31,6 +32,23 @@
 
   const groups = $derived(groupNotes(notes.shown, Date.now(), notes.query))
   const count = $derived(notes.list.length)
+  const tabStop = $derived.by(() => {
+    const shown = groups.flatMap((group) => group.notes)
+    return shown.find((note) => notes.isActive(note.path))?.path ?? shown[0]?.path
+  })
+
+  function navigateNotes(event: KeyboardEvent) {
+    if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+    const rows = [...(panel?.querySelectorAll<HTMLButtonElement>('.note') ?? [])]
+    const index = rows.indexOf(event.currentTarget as HTMLButtonElement)
+    if (index < 0) return
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1
+      : Math.max(0, Math.min(rows.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)))
+    event.preventDefault()
+    event.stopPropagation()
+    rows[next]?.focus()
+  }
 
   $effect(() => {
     void notes.refresh()
@@ -80,6 +98,7 @@
   <div class="notes-surface">
     <header>
       <div class="heading">
+        <span class="heading-mark"><Icon name="compose" size={16} /></span>
         <span class="name">备忘录</span>
         <span class="count">{count} 条</span>
       </div>
@@ -88,13 +107,13 @@
       </button>
     </header>
 
-    <label class="search">
+    <div class="search paper-field" role="search" aria-label="筛选备忘录">
       <Icon name="search" size={14} />
-      <input bind:value={notes.query} placeholder="搜索备忘录" spellcheck="false" />
+      <input bind:this={searchInput} aria-label="搜索备忘录" bind:value={notes.query} placeholder="搜索备忘录" spellcheck="false" />
       {#if notes.query}
-        <button class="clear" aria-label="清除搜索" onclick={() => (notes.query = '')}><Icon name="x" size={12} /></button>
+        <button class="clear" aria-label="清除搜索" onclick={() => { notes.query = ''; searchInput?.focus() }}><Icon name="x" size={12} /></button>
       {/if}
-    </label>
+    </div>
 
     <div class="list" role="listbox" aria-label="备忘录列表">
       {#each groups as group (group.label)}
@@ -110,6 +129,8 @@
               class:selected
               role="option"
               aria-selected={selected}
+              tabindex={note.path === tabStop ? 0 : -1}
+              onkeydown={navigateNotes}
               data-path={note.path}
               onclick={() => notes.open(note.path)}
               oncontextmenu={(event) => onContext(event, note)}
@@ -144,7 +165,7 @@
         <Icon name="folder" size={14} />
         <span>打开文件夹</span>
       </button>
-      <button class="back" onclick={() => (app.sidebarView = 'files')}>返回文件</button>
+      <button class="back" onclick={() => (app.sidebarView = 'files')}><Icon name="chevron-left" size={12} />返回文件</button>
     </div>
   </div>
 
@@ -196,18 +217,27 @@
 
   .heading {
     display: flex;
-    align-items: baseline;
-    gap: 8px;
+    align-items: center;
+    min-width: 0;
+    gap: 7px;
+  }
+
+  .heading-mark {
+    flex: none; display: grid; place-items: center; width: 25px; height: 25px;
+    border: 1px solid var(--paper-control-edge); border-radius: 7px;
+    color: var(--text-accent); background: var(--paper-control);
   }
 
   .name {
-    font-size: 17px;
-    font-weight: 700;
+    font-size: 16px;
+    font-weight: 650;
     color: var(--text-primary);
   }
 
   .count {
-    font-size: 12px;
+    padding: 1px 6px; border-radius: 6px; background: var(--bg-hover);
+    font-variant-numeric: tabular-nums;
+    font-size: 11px;
     color: var(--text-secondary);
     white-space: nowrap;
   }
@@ -222,7 +252,8 @@
     border: none;
     border-radius: 7px;
     color: var(--text-secondary);
-    background: transparent;
+    background: var(--paper-control);
+    box-shadow: inset 0 0 0 1px var(--paper-control-edge);
   }
 
   .new:hover {
@@ -235,17 +266,10 @@
     align-items: center;
     gap: 6px;
     flex: none;
-    height: 30px;
+    height: 32px;
     margin: 0 var(--notes-gutter) 6px;
     padding: 0 8px;
-    border: 1px solid var(--border-subtle);
-    border-radius: 7px;
     color: var(--text-secondary);
-    background: color-mix(in srgb, var(--bg-elevated) 45%, transparent);
-  }
-
-  .search:focus-within {
-    border-color: var(--accent);
   }
 
   .search input {
@@ -266,11 +290,13 @@
   .clear {
     display: grid;
     place-items: center;
-    padding: 2px;
-    border: none;
+    width: 22px; height: 22px; margin-right: -3px; padding: 0;
+    border: none; border-radius: 50%;
     color: inherit;
     background: transparent;
   }
+
+  .clear:hover { background: var(--bg-hover); color: var(--text-primary); }
 
   .list {
     flex: 1;
@@ -321,6 +347,11 @@
 
   .note:hover {
     background: var(--bg-hover);
+  }
+
+  :global(:root:not([data-look="retro"])) .note.selected::after {
+    position: absolute; inset: 6px auto 6px 2px; width: 2px;
+    content: ''; border-radius: 2px; background: var(--text-accent); pointer-events: none;
   }
 
   .note.selected {
@@ -425,6 +456,11 @@
   .back:hover {
     color: var(--text-primary);
     background: var(--bg-hover);
+  }
+
+  .notes-panel button:not(.resizer):focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
   }
 
   .resizer {

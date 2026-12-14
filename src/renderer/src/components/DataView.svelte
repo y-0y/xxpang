@@ -7,6 +7,8 @@
   import { tooltip } from '../lib/tooltip'
   import { tabs, type TabMeta } from '../state/tabs.svelte'
   import { ui, type MenuEntry } from '../state/ui.svelte'
+  import '../styles/viewer-controls.css'
+  import TreeGlyph from './TreeGlyph.svelte'
   import Icon from './Icon.svelte'
 
   /**
@@ -374,10 +376,10 @@
   const DELIMITERS: Record<string, string> = { ',': '逗号', '\t': '制表符', ';': '分号', '|': '竖线' }
 </script>
 
-<div class="data" class:hidden={!active}>
+<div class="data viewer-instruments" class:hidden={!active}>
   <div class="bar">
     <div class="bar-file">
-      <span class="title-icon"><Icon name={format === 'csv' ? 'table' : 'code-block'} size={15} /></span>
+      <span class="title-icon"><TreeGlyph mark={format === 'csv' ? 'table' : 'json'} size={21} /></span>
       <span class="title" title={path}>{tab.title}</span>
       <span class="chip readonly" use:tooltip={{ text: '只读显示，不会修改文件' }}>只读</span>
       {#if encoding !== 'UTF-8'}
@@ -411,12 +413,14 @@
           <span class="long">首行是表头</span><span class="short">表头</span>
         </label>
       {/if}
+      <div class="instrument-bank" role="group" aria-label="文件工具">
       <button class="tool" aria-label="刷新" use:tooltip={{ text: '刷新（重新读取文件）' }} onclick={load}>
         <Icon name="reload" size={15} />
       </button>
       <button class="tool" aria-label="在文件夹中显示" use:tooltip={{ text: '在文件夹中显示' }} onclick={reveal}>
         <Icon name="folder" size={15} />
       </button>
+      </div>
       <button class="tool edit" aria-label="编辑源码" onclick={editSource} use:tooltip={{ text: '编辑源码：在 xxpang 里以文本打开这个文件' }}>
         <Icon name="code" size={14} />
         <span class="edit-label">编辑源码</span>
@@ -433,8 +437,8 @@
 
   <div class="stage">
     {#if failure}
-      <div class="state error">
-        <Icon name={format === 'csv' ? 'table' : 'code-block'} size={30} />
+      <div class="state error instrument-empty">
+        <TreeGlyph mark={format === 'csv' ? 'table' : 'json'} size={38} />
         <strong>无法显示这个文件</strong>
         <span>{failure}</span>
         <button class="btn" onclick={editSource}>以文本打开</button>
@@ -442,14 +446,14 @@
     {:else if loading && !csv && !json}
       <div class="state">正在打开…</div>
     {:else if format === 'json' && json && !json.ok}
-      <div class="state error">
-        <Icon name="code-block" size={30} />
+      <div class="state error instrument-empty">
+        <TreeGlyph mark="json" size={38} />
         <strong>JSON 格式有误：第 {json.line} 行，第 {json.column} 列</strong>
         <span>{json.message}</span>
         <button class="btn" onclick={editSource}>以文本打开并修改</button>
       </div>
     {:else if format === 'csv' && csv && csv.rows.length === 0}
-      <div class="state">文件是空的。</div>
+      <div class="state instrument-empty"><TreeGlyph mark="table" size={38} /><strong>文件是空的。</strong><span>写入数据后，点击刷新即可查看。</span></div>
     {:else if format === 'csv' && csv}
       <div class="scroll" class:resizing={dragging !== null} bind:this={scroller} bind:clientHeight={viewHeight} bind:clientWidth={viewWidth} onscroll={(e) => (scrollTop = (e.currentTarget as HTMLElement).scrollTop)}>
         <div class="table" style:width="{tableWidth}px" role="table" aria-label={tab.title} aria-rowcount={visibleRows.length + 1}>
@@ -501,7 +505,16 @@
               </div>
             {/each}
           </div>
-          {#if visibleRows.length === 0}<div class="empty">没有符合「{query}」的行。</div>{/if}
+          {#if visibleRows.length === 0}
+            <div class="empty">
+              {#if query.trim()}
+                <span>没有符合「{query}」的行。</span>
+                <button class="clear-filter" onclick={() => (query = '')}>清除筛选</button>
+              {:else}
+                <span>目前只有表头，还没有数据行。</span>
+              {/if}
+            </div>
+          {/if}
         </div>
       </div>
     {:else if json?.ok}
@@ -657,6 +670,8 @@
     font-size: 12px;
     color: var(--text-secondary);
   }
+
+  .check input { accent-color: var(--accent); }
 
   .search {
     display: flex;
@@ -990,10 +1005,23 @@
   }
 
   .empty {
+    max-width: 65ch;
+    overflow-wrap: anywhere;
     padding: 24px;
     font-size: 13px;
     color: var(--text-tertiary);
   }
+
+  .clear-filter {
+    margin-inline-start: 8px;
+    padding: 3px 7px;
+    border: 1px solid var(--instrument-rule);
+    border-radius: 5px;
+    color: var(--text-primary);
+    background: var(--instrument-paper);
+  }
+
+  .clear-filter:hover { background: var(--bg-hover); }
 
   .csv-inspect {
     flex: none;

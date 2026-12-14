@@ -3,6 +3,7 @@
  * renderer. Every channel is declared here once; the preload refuses channels
  * that are not listed.
  */
+import type { DraftContent, DraftInfo } from './drafts'
 import type { NoteSummary } from './notes'
 import type { ReadingStatus, ReadingStatusMap } from './reading-status'
 import type { DocumentMode, Settings } from './settings'
@@ -235,9 +236,18 @@ export interface ExportRequest {
   png?: { width: number; highResolution: boolean }
 }
 
+export type OpenFileKind = 'pdf' | 'html' | 'data'
+
 export interface InvokeMap {
   'app:info': { args: []; result: AppInfo }
   /** Whether the show / hide window shortcut is registered (another program may hold it). */
+  'drafts:put': { args: [tab: string, content: DraftContent]; result: void }
+  'drafts:clear': { args: [tab: string]; result: void }
+  'drafts:clear-window': { args: []; result: void }
+  'drafts:list': { args: []; result: DraftInfo[] }
+  'drafts:read': { args: [id: string]; result: DraftContent }
+  'drafts:discard': { args: [id: string]; result: void }
+  'drafts:adopt': { args: [id: string, tab: string]; result: void }
   'app:window-shortcut': { args: []; result: { spec: string; ok: boolean; error?: string } }
   'app:take-launch-paths': { args: []; result: OpenPaths }
   'window:open-markdown': { args: [path: string]; result: void }
@@ -254,7 +264,8 @@ export interface InvokeMap {
   'history:list': { args: [path: string]; result: HistoryEntry[] }
   'history:read': { args: [path: string, id: string]; result: string }
   /** Full-text search in a folder; `exclude` lists files the renderer searches itself (unsaved edits). */
-  'fs:search': { args: [root: string, query: string, exclude: string[]]; result: SearchResult }
+  'fs:search': { args: [root: string, query: string, exclude: string[], requestId?: string]; result: SearchResult }
+  'fs:cancel-search': { args: [requestId: string]; result: void }
   'fs:create-file': { args: [dir: string, name: string]; result: string }
   'fs:create-folder': { args: [dir: string, name: string]; result: string }
   'fs:rename': { args: [path: string, newName: string]; result: string }
@@ -274,7 +285,7 @@ export interface InvokeMap {
   'fs:save-image': { args: [dir: string, name: string, data: Uint8Array]; result: string }
   'fs:move': { args: [path: string, dir: string, options: { copy: boolean; keepBoth: boolean }]; result: string }
   'dialog:open-folder': { args: []; result: string | null }
-  'dialog:open-files': { args: [defaultDir: string | null]; result: string[] }
+  'dialog:open-files': { args: [defaultDir: string | null, kind?: OpenFileKind]; result: string[] }
   'dialog:open-images': { args: [defaultDir: string | null]; result: string[] }
   'dialog:save-file': { args: [defaultPath: string]; result: string | null }
   'shell:open-external': { args: [url: string]; result: void }
@@ -288,13 +299,14 @@ export interface InvokeMap {
   'diagram:png': { args: [svg: string, width: number, height: number]; result: Uint8Array }
   /** A local image's bytes and MIME type (image files only), for .docx export. */
   'image:read': { args: [path: string]; result: { data: Uint8Array; type: string } }
+  'image:download': { args: [url: string]; result: void }
   /** A PDF's bytes, for the PDF reader plugin. */
   'pdf:read': { args: [path: string]; result: Uint8Array }
   'graph:build': { args: [root: string]; result: GraphData }
   /** Lines of other notes in the workspace that link to a note. */
   'graph:backlinks': { args: [root: string, path: string]; result: Backlink[] }
   /** HTML viewer: registers a page; returns the sandboxed URL to load and its title. */
-  'html:open': { args: [path: string]; result: { url: string; title: string | null } }
+  'html:open': { args: [path: string]; result: { url: string; title: string | null; mtimeMs: number; size: number } }
   'shell:reveal': { args: [path: string]; result: void }
   /** Opens an image file in the system's image viewer (image files only). */
   'shell:open-image': { args: [path: string]; result: void }
@@ -333,6 +345,7 @@ export interface SendMap {
   'tab:window-empty': undefined
   'session:save': SessionUpdate
   'window:title-bar': TitleBarColors
+  'window:caption': 'minimize' | 'maximize' | 'close'
   'app:confirm-close': undefined
   'app:ready': undefined
   'app:toggle-devtools': undefined
@@ -343,6 +356,7 @@ export interface EventMap {
   'tab:prepare-transfer': { token: string; tabId: string }
   'tab:receive': { token: string; before: string | null; snapshot: MarkdownTabTransfer }
   'fs:events': FsEvent[]
+  'history:move-warning': undefined
   'settings:changed': SettingsLoad
   'reading-status:changed': ReadingStatusMap
   'app:open-paths': OpenPaths
@@ -358,6 +372,7 @@ export type EventChannel = keyof EventMap
 
 export const INVOKE_CHANNELS = [
   'app:info',
+  'drafts:put', 'drafts:clear', 'drafts:clear-window', 'drafts:list', 'drafts:read', 'drafts:discard', 'drafts:adopt',
   'app:window-shortcut',
   'app:take-launch-paths',
   'window:open-markdown',
@@ -369,6 +384,7 @@ export const INVOKE_CHANNELS = [
   'fs:stat',
   'fs:list-files',
   'fs:search',
+  'fs:cancel-search',
   'history:record',
   'history:list',
   'history:read',
@@ -397,6 +413,7 @@ export const INVOKE_CHANNELS = [
   'background:delete',
   'diagram:plantuml',
   'image:read',
+  'image:download',
   'diagram:png',
   'pdf:read',
   'graph:build',
@@ -424,6 +441,7 @@ export const SEND_CHANNELS = [
   'tab:window-empty',
   'session:save',
   'window:title-bar',
+  'window:caption',
   'app:confirm-close',
   'app:ready',
   'app:toggle-devtools'
@@ -434,6 +452,7 @@ export const EVENT_CHANNELS = [
   'tab:prepare-transfer',
   'tab:receive',
   'fs:events',
+  'history:move-warning',
   'settings:changed',
   'reading-status:changed',
   'app:open-paths',

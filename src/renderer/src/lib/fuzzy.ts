@@ -73,3 +73,15 @@ export function fuzzyMatchPath(query: string, name: string, detail: string): Fuz
   const offset = full.length - name.length
   return { score: inFull.score, indices: inFull.indices.filter((i) => i >= offset).map((i) => i - offset) }
 }
+
+/** Prefer the visible label. Alias matches must not mark unrelated label characters. */
+export function fuzzyMatchAliases(query: string, label: string, aliases: readonly string[] = []): FuzzyMatch | null {
+  const direct = fuzzyMatch(query, label)
+  if (direct) return direct
+  let best: FuzzyMatch | null = null
+  for (const alias of aliases) {
+    const hit = fuzzyMatch(query, alias)
+    if (hit && (!best || hit.score > best.score)) best = { score: hit.score, indices: [] }
+  }
+  return best
+}

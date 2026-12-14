@@ -203,7 +203,7 @@ try {
     await mouse('mouseMoved', row.x, row.y, 'none')
     await sleep(1200)
     const tip = await evaluate(`document.querySelector('.tooltip span')?.textContent ?? null`)
-    const ok = typeof tip === 'string' && /^最后修改于 \d{4}-\d\d-\d\d \d\d:\d\d\n创建于 \d{4}-\d\d-\d\d \d\d:\d\d$/.test(tip)
+    const ok = typeof tip === 'string' && /^Markdown 文档\n最后修改于 \d{4}-\d\d-\d\d \d\d:\d\d\n创建于 \d{4}-\d\d-\d\d \d\d:\d\d$/.test(tip)
     check('hover shows modified and created, as in Obsidian', ok, JSON.stringify(tip))
     const look = await evaluate(`(() => { const t = document.querySelector('.tooltip'); const s = t && getComputedStyle(t, '::before'); return t ? { arrow: s.content !== 'none' && s.content !== '', centered: getComputedStyle(t.querySelector('span')).textAlign } : null })()`)
     check('tooltip has the arrow and centered lines', look?.arrow === true && look?.centered === 'center', JSON.stringify(look))
@@ -214,8 +214,8 @@ try {
     check('tooltip hides when the pointer leaves', !(await evaluate(`Boolean(document.querySelector('.tooltip'))`)))
   }
 
-  // 6. Saving changes the file in place: its creation time stays.
-  const createdBefore = statSync(note).birthtimeMs
+  // 6. Save publishes the complete document; creation time may change.
+  const modifiedBefore = statSync(note).mtimeMs
   await sleep(1200)
   await drag(await coords(start), await coords(end))
   await key('H', 'KeyH', 72, 2 | 8)
@@ -223,15 +223,14 @@ try {
   await sleep(800)
   const onDisk = readFileSync(note, 'utf8')
   const after = statSync(note)
-  check('Ctrl+S writes the mark to disk', onDisk.includes('==用于测试=='))
-  check('saving keeps the creation time', after.birthtimeMs === createdBefore, `${new Date(createdBefore).toISOString()} → ${new Date(after.birthtimeMs).toISOString()}`)
-  check('modified time moves on', after.mtimeMs > createdBefore)
+  check('Ctrl+S writes the mark to disk', onDisk === ORIGINAL.replace('用于测试', '==用于测试=='))
+  check('modified time moves on', after.mtimeMs > modifiedBefore)
   const status = await evaluate(`document.querySelector('.statusbar, .status-bar, footer')?.textContent ?? ''`)
   check('app sees its own save, no conflict', status.includes('已保存') && !status.includes('磁盘上的文件已更改'), JSON.stringify(status.trim().slice(0, 40)))
   check('no temp file left next to the note', readdirSync(notes).every((n) => !n.endsWith('.tmp')), readdirSync(notes).join(','))
   if (mode === 'edit') {
     // Wide enough that the writing tools stay on the toolbar at any interface scale; the test is about height.
-    await send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 360, deviceScaleFactor: 1, mobile: false })
+    await send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 360, deviceScaleFactor: 1, mobile: false })
     await sleep(200)
     await click(await rectOf('button[aria-label="格式与插入"]'))
     const menu = await evaluate(`(() => {
