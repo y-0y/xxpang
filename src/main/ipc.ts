@@ -43,6 +43,7 @@ import {
   listFiles,
   readFileForViewing,
   readTextFile,
+  restoreNote,
   renameEntry,
   requireAbsolute,
   writeTextFile
@@ -285,6 +286,7 @@ export function registerIpc(deps: IpcDeps): void {
   })
   handle('notes:list', async () => listNotes(await currentNotesDir()))
   handle('notes:create', async () => createNote(await currentNotesDir()))
+  handle('notes:restore', async (path, text, bom) => restoreNote(await currentNotesDir(), requireAbsolute(path), text, bom))
   handle('notes:pin', async (path, pinned) => setPinned(await currentNotesDir(), requireAbsolute(path), pinned === true))
   handleWindow('reading-status:list', () => readingStatus.list())
   handleWindow('reading-status:set', async (_context, value, status) => {
@@ -300,10 +302,10 @@ export function registerIpc(deps: IpcDeps): void {
     return saveImage(requireAbsolute(dir), String(name), data)
   })
   handleWindow('fs:move', async (context, path, dir, options) => {
-    const opts = (options ?? {}) as { copy?: unknown; keepBoth?: unknown }
+    const opts = (options ?? {}) as { copy?: unknown; keepBoth?: unknown; originalName?: string }
     const source = requireAbsolute(path)
     const copy = opts.copy === true
-    const target = await moveEntry(source, requireAbsolute(dir), { copy, keepBoth: opts.keepBoth === true })
+    const target = await moveEntry(source, requireAbsolute(dir), { copy, keepBoth: opts.keepBoth === true, originalName: opts.originalName })
     if (!copy) await followMove(context, source, target)
     return target
   })

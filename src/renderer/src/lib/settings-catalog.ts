@@ -5,8 +5,8 @@ type Section = 'appearance' | 'background' | 'typography' | 'editor' | 'files' |
 /** Destinations use semantic section ids and stable pref-* anchors, never localized DOM text. */
 export const SETTINGS_CATALOG = [
   { section: 'appearance', anchor: 'mode', label: '明暗模式', aliases: ['浅色', '深色', '跟随系统', '夜间', 'dark mode'] },
-  { section: 'appearance', anchor: 'theme', label: '配色主题', aliases: ['鼠尾草', '石板', '素笺', '樱花奶霜', '制图', 'Sage', 'Slate', 'Wasp', 'Retroma', 'theme'] },
-  { section: 'appearance', anchor: 'accent', label: '强调色', aliases: ['主色', '按钮颜色', '链接颜色', '鼠尾草', '雾蓝', '岩紫', '陶粉', '麦褐', '石墨', 'accent'] },
+  { section: 'appearance', anchor: 'theme', label: '配色主题', aliases: ['鼠尾草', '石板', '素笺', '樱花奶霜', '制图', '柔白', 'Sage', 'Slate', 'Wasp', 'Retroma', 'theme'] },
+  { section: 'appearance', anchor: 'accent', label: '强调色', aliases: ['主色', '按钮颜色', '链接颜色', '鼠尾草', '雾蓝', '岩紫', '陶粉', '麦褐', '石墨', '柔白', 'accent'] },
   { section: 'appearance', anchor: 'scale', label: '界面缩放', aliases: ['界面变大', '窗口缩放', 'DPI', '125%', 'UI scale'] },
   { section: 'appearance', anchor: 'tree', label: '文件夹图标', aliases: ['侧边栏图标', '换个图标', '自定义图标', 'folder icon'] },
   { section: 'background', anchor: 'wallpaper', label: '背景图片', aliases: ['壁纸', '填充方式', '图片库', '图片可见度', '图片模糊', 'wallpaper'] },

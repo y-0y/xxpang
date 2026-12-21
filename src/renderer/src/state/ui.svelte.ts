@@ -53,6 +53,8 @@ export interface PromptRequest {
   value: string
   placeholder?: string
   confirmLabel: string
+  validate?: (value: string) => string
+  submit?: (value: string) => Promise<string>
   selectRange?: [number, number]
   resolve: (value: string | null) => void
 }

@@ -13,6 +13,7 @@ import { randomBytes } from 'node:crypto'
 import { constants, promises as fs } from 'node:fs'
 import { basename, dirname, isAbsolute, join, parse, resolve, sep } from 'node:path'
 import { sortEntries } from '../shared/file-sort'
+import { entryNameError } from '../shared/entry-name'
 import type { DirEntry, EntryInfo, Eol, FileList, TextFile, WriteRequest, WriteResult } from '../shared/ipc'
 
 export class FsError extends Error {
@@ -29,7 +30,7 @@ export const MAX_TEXT_BYTES = 64 * 1024 * 1024
 export const MAX_LISTED_FILES = 20_000
 const BINARY_SNIFF_BYTES = 8000
 const MARKDOWN_EXTENSIONS = new Set(['.md', '.markdown', '.mdx', '.mdown', '.mkd'])
-const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i
+
 
 export function errorCode(error: unknown): string | undefined {
   return error && typeof error === 'object' && 'code' in error
@@ -47,24 +48,8 @@ export function requireAbsolute(path: unknown): string {
 /** Validates a single path component typed by the user. */
 export function validateName(name: unknown, platform: NodeJS.Platform = process.platform): string {
   const trimmed = typeof name === 'string' ? name.trim() : ''
-  if (!trimmed || trimmed === '.' || trimmed === '..') {
-    throw new FsError('EINVAL', 'Please enter a name.')
-  }
-  if (/[\\/]/.test(trimmed)) {
-    throw new FsError('EINVAL', 'A name cannot contain "/" or "\\".')
-  }
-  if (platform === 'win32') {
-    // eslint-disable-next-line no-control-regex
-    if (/[<>:"|?*\u0000-\u001f]/.test(trimmed)) {
-      throw new FsError('EINVAL', 'A name cannot contain any of these characters: < > : " | ? *')
-    }
-    if (WINDOWS_RESERVED.test(trimmed)) {
-      throw new FsError('EINVAL', `"${trimmed}" is a reserved name on Windows.`)
-    }
-    if (trimmed.endsWith('.')) {
-      throw new FsError('EINVAL', 'A name cannot end with a period on Windows.')
-    }
-  }
+  const error = entryNameError(trimmed, platform === 'win32')
+  if (error) throw new FsError('EINVAL', error)
   return trimmed
 }
 
@@ -102,7 +87,7 @@ export function decodeText(buffer: Buffer): { text: string; eol: Eol; bom: boole
 export function decodeForViewing(buffer: Buffer): { text: string; encoding: 'UTF-8' | 'UTF-16' | 'GBK' } {
   if (buffer.length >= 2 && ((buffer[0] === 0xff && buffer[1] === 0xfe) || (buffer[0] === 0xfe && buffer[1] === 0xff))) {
     const label = buffer[0] === 0xff ? 'utf-16le' : 'utf-16be'
-    return { text: new TextDecoder(label).decode(buffer.subarray(2)), encoding: 'UTF-16' }
+    return { text: new TextDecoder(label).decode(buffer), encoding: 'UTF-16' }
   }
   const bom = buffer.length >= 3 && buffer[0] === 0xef && buffer[1] === 0xbb && buffer[2] === 0xbf
   const body = buffer.subarray(bom ? 3 : 0)
@@ -110,7 +95,7 @@ export function decodeForViewing(buffer: Buffer): { text: string; encoding: 'UTF
     throw new FsError('EBINARY', '这是二进制文件，不能作为文本打开。')
   }
   try {
-    return { text: new TextDecoder('utf-8', { fatal: true }).decode(body), encoding: 'UTF-8' }
+    return { text: new TextDecoder('utf-8', { fatal: true }).decode(buffer), encoding: 'UTF-8' }
   } catch {
     return { text: new TextDecoder('gb18030').decode(body), encoding: 'GBK' }
   }
@@ -184,6 +169,19 @@ export async function atomicWrite(path: string, data: Buffer | string): Promise<
 class SaveTargetChanged extends FsError {
   constructor(readonly mtimeMs: number | null) {
     super('EAGAIN', '文件在保存期间已更改，未覆盖。请检查文件后重试。')
+  }
+}
+
+/** Recreate the exact UTF-8 text read before a trash operation, without replacing a newer file. */
+export async function restoreNote(dir: string, path: string, text: string, bom: boolean): Promise<void> {
+  if (!samePathOnDisk(dirname(resolve(path)), dir) || !/\.md$/i.test(path) || typeof text !== 'string') {
+    throw new FsError('EINVAL', '备忘录路径或内容无效。')
+  }
+  try {
+    await fs.writeFile(path, (bom ? '\uFEFF' : '') + text, { flag: 'wx' })
+  } catch (error) {
+    if (errorCode(error) === 'EEXIST') throw new FsError('EEXIST', '原位置已有同名文件，请从系统回收站还原。')
+    throw error
   }
 }
 
@@ -350,7 +348,7 @@ export async function createFile(dir: string, name: string): Promise<string> {
   try {
     await fs.writeFile(path, '', { flag: 'wx' })
   } catch (error) {
-    if (errorCode(error) === 'EEXIST') throw new FsError('EEXIST', `"${valid}" already exists.`)
+    if (errorCode(error) === 'EEXIST') throw new FsError('EEXIST', `“${valid}”已存在，请换一个名称。`)
     throw error
   }
   return path
@@ -362,7 +360,7 @@ export async function createFolder(dir: string, name: string): Promise<string> {
   try {
     await fs.mkdir(path)
   } catch (error) {
-    if (errorCode(error) === 'EEXIST') throw new FsError('EEXIST', `"${valid}" already exists.`)
+    if (errorCode(error) === 'EEXIST') throw new FsError('EEXIST', `“${valid}”已存在，请换一个名称。`)
     throw error
   }
   return path
@@ -393,7 +391,7 @@ export async function renameEntry(path: string, newName: string): Promise<string
       const caseOnly = target.toLowerCase() === path.toLowerCase()
       const names = caseOnly ? await fs.readdir(dir) : []
       if (!caseOnly || (names.includes(valid) && names.includes(basename(path)))) {
-        throw new FsError('EEXIST', `"${valid}" already exists.`)
+        throw new FsError('EEXIST', `“${valid}”已存在，请换一个名称。`)
       }
     }
     await fs.rename(path, target)
@@ -457,6 +455,7 @@ export interface MoveOptions {
   copy?: boolean
   /** On a name clash, use a numbered name instead of failing with EEXIST. */
   keepBoth?: boolean
+  originalName?: string
 }
 
 /** True when both paths name the same entry (case-insensitive on Windows). */
@@ -485,7 +484,7 @@ export async function moveEntry(source: string, destDir: string, options: MoveOp
     throw new FsError('EINVAL', 'A folder cannot be moved into itself.')
   }
   if (!options.copy && samePathOnDisk(dirname(from), dir)) return from
-  const name = basename(from)
+  const name = options.originalName === undefined ? basename(from) : validateName(options.originalName)
   return withMoveDestination(dir, async () => {
     let target = join(dir, name)
     for (let n = 2; await exists(target); n++) {

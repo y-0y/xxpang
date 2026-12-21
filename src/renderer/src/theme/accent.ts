@@ -11,11 +11,13 @@ export function withAccent(theme: ThemeSpec, id: string): ThemeSpec {
   const preset = findAccent(id)
   if (!preset) return theme
   const accent = theme.dark ? preset.dark : preset.light
+  const accentInk = !theme.dark && id === 'soft-white' ? '#505458' : undefined
   return {
     ...theme,
     accent,
+    accentInk,
     selection: undefined,
     sidebarActive: undefined,
-    markdown: theme.markdown && { ...theme.markdown, link: accent }
+    markdown: theme.markdown && { ...theme.markdown, link: accentInk ?? accent }
   }
 }

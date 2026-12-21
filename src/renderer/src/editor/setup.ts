@@ -2,7 +2,7 @@ import { defaultKeymap, history, historyField, historyKeymap, indentWithTab } fr
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { HighlightStyle, indentOnInput, syntaxHighlighting } from '@codemirror/language'
 import { codeHighlightSpecs, resolveCodeLanguage } from './code-highlight'
-import { readingLock } from './history-step'
+import { readingHistory, readingLock } from './history-step'
 import { markBar } from './mark-bar'
 import { editorPhrases } from './phrases'
 import { documentFindPanel } from './document-find'
@@ -270,7 +270,7 @@ function sharedExtensions(hooks: EditorHooks): Shared {
       mathBlocks(() => false),
       markBar((id) => hooks.onCommand(id)),
       cellMarks,
-      readingLock.of(EditorState.readOnly.of(true)),
+      readingHistory, readingLock.of(EditorState.readOnly.of(true)),
       EditorView.editable.of(false)
     ]
   }

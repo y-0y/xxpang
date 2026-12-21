@@ -11,7 +11,7 @@
  *   stays in the tab;
  * - external changes reload silently only when there are no unsaved edits.
  */
-import { redoDepth, undoDepth } from '@codemirror/commands'
+import { availableHistory } from '../editor/history-step'
 import { LanguageDescription } from '@codemirror/language'
 import { languages } from '@codemirror/language-data'
 import { EditorState, Text, type StateEffect } from '@codemirror/state'
@@ -415,6 +415,7 @@ class TabsStore {
         return
       }
       const snapshot: MarkdownTabTransfer = {
+        recovered: this.recovered.get(id),
         path: tab.path, title: tab.title, mode: tab.mode, eol: tab.eol,
         editor: state.toJSON(transferableEditorFields),
         savedText: doc.savedDoc.toString(), mtimeMs: doc.mtimeMs, bom: doc.bom,
@@ -449,7 +450,8 @@ class TabsStore {
     const id = 't' + this.nextId++
     const state = createEditorState('', { markdown: true, mode: snapshot.mode }, this.hooks, snapshot.editor)
     const savedDoc = Text.of(snapshot.savedText.split('\n'))
-    const dirty = snapshot.missing || !state.doc.eq(savedDoc)
+    if (snapshot.recovered) this.recovered.set(id, snapshot.recovered)
+    const dirty = this.recovered.has(id) || snapshot.missing || !state.doc.eq(savedDoc)
     this.insertTab({
       id, path: snapshot.path, title: snapshot.title, mode: snapshot.mode, eol: snapshot.eol,
       missing: snapshot.missing, conflict: snapshot.conflict, markdown: true,
@@ -774,8 +776,7 @@ class TabsStore {
   }
 
   private syncHistory(state: EditorState | null): void {
-    const undo = state ? undoDepth(state) : 0
-    const redo = state ? redoDepth(state) : 0
+    const { undo, redo } = state ? availableHistory(state) : { undo: 0, redo: 0 }
     if (undo !== this.history.undo || redo !== this.history.redo) this.history = { undo, redo }
   }
 
@@ -787,7 +788,7 @@ class TabsStore {
       const tab = this.meta(id)
       const doc = this.docs.get(id)
       if (tab && doc) {
-        const dirty = tab.missing || !update.state.doc.eq(doc.savedDoc)
+        const dirty = this.recovered.has(id) || tab.missing || !update.state.doc.eq(doc.savedDoc)
         if (tab.dirty !== dirty) tab.dirty = dirty
         this.changedDraft(id)
         if (dirty) this.scheduleAutosave(id)
@@ -1036,9 +1037,21 @@ class TabsStore {
     return true
   }
 
-  /** Closes tabs one by one; stops when the user cancels an unsaved prompt. */
+  /** Resolve the whole batch before removing even the clean tabs. */
   async closeMany(ids: string[]): Promise<boolean> {
-    for (const id of ids) if (!(await this.close(id))) return false
+    const selected = this.list.filter(tab => ids.includes(tab.id))
+    for (const tab of selected) this.commitCellEdit(tab.id)
+    await Promise.all(selected.map(tab => this.flushNoteAutosave(tab)))
+    const dirty = selected.filter(tab => tab.dirty)
+    if (dirty.length) {
+      const choice = await ui.confirmUnsaved(dirty.map(tab => tab.title))
+      if (choice === 'cancel') return false
+      if (choice === 'save') {
+        for (const tab of dirty) if (!(await this.save(tab.id))) return false
+        if (selected.some(tab => tab.dirty)) return false
+      }
+    }
+    for (const tab of selected) this.remove(tab.id)
     return true
   }
 
@@ -1190,7 +1203,7 @@ class TabsStore {
     } else {
       doc.state = doc.state.update(spec).state
       this.searchRevision++
-      const dirty = tab.missing || !doc.state.doc.eq(doc.savedDoc)
+      const dirty = this.recovered.has(id) || tab.missing || !doc.state.doc.eq(doc.savedDoc)
       if (tab.dirty !== dirty) tab.dirty = dirty
       this.changedDraft(id)
       if (dirty) this.scheduleAutosave(id)

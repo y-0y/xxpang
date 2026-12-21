@@ -147,7 +147,7 @@ export const COMMANDS: Command[] = [
   },
   {
     id: 'file.reveal',
-    title: '在文件管理器中显示当前文件', alias: 'Reveal Active File in File Manager',
+    title: '在文件资源管理器中显示当前文件', alias: 'Reveal Active File in File Manager',
     category: 'File',
     when: () => Boolean(tabs.active?.path),
     run: () => call('shell:reveal', tabs.active!.path!)

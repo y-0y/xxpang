@@ -1,4 +1,5 @@
 /** Workflows that span several stores (workspace + tabs + dialogs). */
+import { entryNameError } from '../../../shared/entry-name'
 import type { KeyBinding } from '@codemirror/view'
 import { EditorSelection } from '@codemirror/state'
 import { markCellInput, selectedCellRange } from '../editor/tables'
@@ -30,7 +31,7 @@ import { initializeReadingStatus, readingStatusMenu } from './reading-status.sve
 
 export const trashName = (): string => (app.info.platform === 'win32' ? 'Recycle Bin' : 'Trash')
 export const fileManagerName = (): string =>
-  app.info.platform === 'win32' ? 'File Explorer' : app.info.platform === 'darwin' ? 'Finder' : 'File Manager'
+  app.info.platform === 'win32' ? '文件资源管理器' : app.info.platform === 'darwin' ? 'Finder' : '文件管理器'
 
 /** Restores settings and the last session. `keymap` comes from the command registry. */
 export async function initialize(keymap: readonly KeyBinding[], runCommand: (id: string) => void): Promise<void> {
@@ -166,7 +167,7 @@ export async function openFolder(root: string): Promise<void> {
 export function starMenu(path: string): MenuEntry[] {
   return [
     { label: '打开', run: () => void tabs.openPath(path) },
-    { label: '在文件管理器中显示', run: () => void call('shell:reveal', path) },
+    { label: '在文件资源管理器中显示', run: () => void call('shell:reveal', path) },
     { label: '复制路径', run: () => void copyPath(path) },
     ...readingStatusMenu(path),
     'separator',
@@ -186,7 +187,7 @@ export function workspaceMenu(): MenuEntry[] {
   if (items.length > 0) items.push('separator')
   items.push({ label: '打开文件夹…', hint: 'Ctrl+Shift+O', run: () => void openFolderDialog() })
   if (workspace.root) {
-    items.push({ label: '在文件管理器中显示', run: () => void call('shell:reveal', workspace.root!) })
+    items.push({ label: '在文件资源管理器中显示', run: () => void call('shell:reveal', workspace.root!) })
     items.push({
       label: '关闭文件夹',
       run: () => {
@@ -626,37 +627,42 @@ export async function copyPath(path: string | null | undefined): Promise<void> {
 
 // ── File tree operations ───────────────────────────────────────────────────
 
+function validateEntryName(value: string): string {
+  return entryNameError(value, app.info.platform === 'win32')
+}
+
 export async function createEntry(dir: string, kind: 'file' | 'folder'): Promise<void> {
-  const name = await ui.ask({
+  const path = await ui.ask({
     title: kind === 'file' ? '新建文件' : '新建文件夹',
     value: '',
     placeholder: kind === 'file' ? '笔记.md' : '文件夹名称',
-    confirmLabel: '新建'
+    confirmLabel: '新建',
+    validate: validateEntryName,
+    submit: value => kind === 'file' ? call('fs:create-file', dir, value) : call('fs:create-folder', dir, value)
   })
-  if (!name) return
+  if (!path) return
   try {
-    const path =
-      kind === 'file' ? await call('fs:create-file', dir, name) : await call('fs:create-folder', dir, name)
     if (!samePath(dir, workspace.root)) await workspace.expand(dir)
     await workspace.refresh([dir])
     workspace.selected = path
     if (kind === 'file') await tabs.openPath(path)
   } catch (error) {
-    ui.toast(`无法新建“${name}”：${errorMessage(error)}`, 'error')
+    ui.toast(`已新建“${basename(path)}”，但无法打开：${errorMessage(error)}`, 'error')
   }
 }
 
 export async function renameEntry(entry: DirEntry): Promise<void> {
   const dot = entry.kind === 'file' ? entry.name.lastIndexOf('.') : -1
-  const name = await ui.ask({
+  const newPath = await ui.ask({
     title: entry.kind === 'dir' ? '重命名文件夹' : '重命名文件',
     value: entry.name,
     selectRange: [0, dot > 0 ? dot : entry.name.length],
-    confirmLabel: '重命名'
+    confirmLabel: '重命名',
+    validate: validateEntryName,
+    submit: async value => value === entry.name ? entry.path : call('fs:rename', entry.path, value)
   })
-  if (!name || name === entry.name) return
+  if (!newPath || newPath === entry.path) return
   try {
-    const newPath = await call('fs:rename', entry.path, name)
     tabs.retargetPaths(entry.path, newPath)
     await workspace.retargetExpanded(entry.path, newPath)
     workspace.retargetStars(entry.path, newPath)
@@ -689,10 +695,10 @@ export function canMoveInto(path: string, dir: string, copy = false): boolean {
 export async function moveEntryTo(
   path: string,
   dir: string,
-  options: { copy?: boolean; undoable?: boolean } = {}
+  options: { copy?: boolean; undoable?: boolean; originalName?: string } = {}
 ): Promise<string | null> {
   const copy = options.copy ?? false
-  const name = basename(path)
+  const name = options.originalName ?? basename(path)
   if (!canMoveInto(path, dir, copy)) {
     if (isInside(dir, path)) ui.toast(`不能把“${name}”移到它自己里面。`, 'warning')
     return null
@@ -700,7 +706,7 @@ export async function moveEntryTo(
   let target: string
   try {
     try {
-      target = await call('fs:move', path, dir, { copy, keepBoth: false })
+      target = await call('fs:move', path, dir, { copy, keepBoth: false, originalName: options.originalName })
     } catch (error) {
       if (!(error instanceof ApiError && error.code === 'EEXIST')) throw error
       const keep = await ui.confirm({
@@ -709,7 +715,7 @@ export async function moveEntryTo(
         confirmLabel: '保留两者'
       })
       if (!keep) return null
-      target = await call('fs:move', path, dir, { copy, keepBoth: true })
+      target = await call('fs:move', path, dir, { copy, keepBoth: true, originalName: options.originalName })
     }
   } catch (error) {
     ui.toast(`没能${copy ? '复制' : '移动'}“${name}”：${errorMessage(error)}`, 'error')
@@ -733,7 +739,8 @@ export async function moveEntryTo(
           await workspace.refresh([dir])
         }
       : async () => {
-          if (await moveEntryTo(target, from, { undoable: false })) ui.toast(`已把“${name}”移回 ${folderLabel(from)}。`)
+          const restored = await moveEntryTo(target, from, { undoable: false, originalName: name })
+          if (restored) ui.toast(`已把“${basename(restored)}”移回 ${folderLabel(from)}。`)
         }
     const verb = copy ? '复制' : '移'
     ui.toast(`已将“${basename(target)}”${verb}到 ${folderLabel(dir)}`, 'success', 6000, { label: '撤销', run: () => void undo() })
@@ -811,7 +818,7 @@ export function entryMenu(entry: DirEntry | null): MenuEntry[] {
       { label: '新建文件夹…', run: () => void createEntry(root, 'folder') },
       'separator',
       { label: '刷新', run: () => void workspace.refresh() },
-      { label: (app.isMac ? '在访达中显示' : '在文件管理器中显示'), run: () => void call('shell:reveal', root) }
+      { label: (app.isMac ? '在访达中显示' : '在文件资源管理器中显示'), run: () => void call('shell:reveal', root) }
     ]
   }
   const common: MenuEntry[] = [
@@ -820,7 +827,7 @@ export function entryMenu(entry: DirEntry | null): MenuEntry[] {
     { label: '移动到…', run: () => pickMoveTarget(entry) },
     { label: (app.isMac ? '移到废纸篓' : '移到回收站'), hint: 'Del', danger: true, run: () => void trashEntry(entry) },
     'separator',
-    { label: (app.isMac ? '在访达中显示' : '在文件管理器中显示'), run: () => void call('shell:reveal', entry.path) },
+    { label: (app.isMac ? '在访达中显示' : '在文件资源管理器中显示'), run: () => void call('shell:reveal', entry.path) },
     { label: '复制路径', run: () => void copyPath(entry.path) }
   ]
   if (entry.kind === 'dir') {

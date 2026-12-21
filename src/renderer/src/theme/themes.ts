@@ -70,6 +70,7 @@ export interface ThemeSpec {
   muted: string
   bright: string
   accent: string
+  accentInk?: string
   danger: string
   warning: string
   success: string
@@ -253,12 +254,12 @@ export const THEMES: readonly ThemeSpec[] = [
     id: 'slate',
     name: '石板 Slate',
     dark: true,
-    background: '#1a1d21',
-    sidebar: '#202429',
-    toolbar: '#1d2024',
-    elevated: '#25292f',
+    background: '#252c29',
+    sidebar: '#1c211f',
+    toolbar: '#202623',
+    elevated: '#2b322f',
     border: '#33383f',
-    text: '#dde1e6',
+    text: '#e8ede8',
     muted: '#9aa3ad',
     bright: '#f6f8fa',
     accent: '#d5b180',
@@ -268,14 +269,14 @@ export const THEMES: readonly ThemeSpec[] = [
     codeBackground: '#1f2328',
     code: DARK_CODE,
     markdown: {
-      heading: '#dfbc8b',
-      bold: '#e6af98',
-      italic: '#a5b4fc',
+      heading: '#edf1ed',
+      bold: '#e1e8e3',
+      italic: '#c5d1cb',
       strikethrough: '#929aa4',
       inlineCode: '#f2c27a',
       inlineCodeBackground: '#2a2f36',
       link: '#9bbddd',
-      listMarker: '#d5b180'
+      listMarker: '#abbcb4'
     }
   },
   // After the Wasp theme's dark variant: charcoal, gold H1 then pale gold,
@@ -518,6 +519,35 @@ export const THEMES: readonly ThemeSpec[] = [
       inlineCodeBorder: '#c5a2ae',
       link: '#5e637f',
       listMarker: '#85606f'
+    }
+  },
+  {
+    id: 'soft-white',
+    name: '柔白 Soft White',
+    dark: false,
+    background: '#f7f7f3',
+    sidebar: '#f1f2ee',
+    toolbar: '#f4f5f1',
+    elevated: '#fdfdfb',
+    border: '#d9dad7',
+    text: '#28312d',
+    muted: '#626568',
+    bright: '#202224',
+    accent: '#376998',
+    danger: '#984744',
+    warning: '#815c31',
+    success: '#496656',
+    codeBackground: '#f0f0ee',
+    code: {
+      keyword: '#584e65',
+      string: '#425e54',
+      number: '#72533f',
+      comment: '#65686b',
+      func: '#40576c',
+      type: '#615535',
+      property: '#494e58',
+      tag: '#644854',
+      operator: '#44474a'
     }
   },
   {

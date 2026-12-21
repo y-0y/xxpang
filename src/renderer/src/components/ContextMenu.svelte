@@ -7,6 +7,7 @@
   import Icon from './Icon.svelte'
   import ReadingGlyph from './ReadingGlyph.svelte'
 
+  let returnFocus: Element | null = null
   let menuEl: HTMLDivElement | undefined = $state()
   let left = $state(0)
   let top = $state(0)
@@ -15,6 +16,7 @@
   $effect(() => {
     const request = menu
     if (!request) return
+    returnFocus = document.activeElement
     const toolbarBottom = document.querySelector('.toolbar')?.getBoundingClientRect().bottom ?? 0
     const safeTop = toolbarBottom + 8
     left = request.x
@@ -46,6 +48,7 @@
 
   function run(item: MenuItem) {
     ui.closeMenu()
+    if (returnFocus instanceof HTMLElement && returnFocus.isConnected) returnFocus.focus({ preventScroll: true })
     item.run()
   }
 
@@ -59,7 +62,10 @@
     const current = buttons.indexOf(document.activeElement as HTMLButtonElement)
     if (event.key === 'Home') buttons[0]?.focus()
     else if (event.key === 'End') buttons.at(-1)?.focus()
-    else if (event.key === 'Escape') ui.closeMenu()
+    else if (event.key === 'Escape') {
+      ui.closeMenu()
+      if (returnFocus instanceof HTMLElement && returnFocus.isConnected) returnFocus.focus({ preventScroll: true })
+    }
     else if (event.key === 'ArrowDown' || event.key === 'ArrowRight') buttons[(current + 1) % buttons.length]?.focus()
     else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') buttons[(current - 1 + buttons.length) % buttons.length]?.focus()
     else return

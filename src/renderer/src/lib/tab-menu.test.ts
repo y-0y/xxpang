@@ -21,7 +21,7 @@ const base: TabMenuContext = {
   url: null,
   root: 'E:\\notes',
   canReopen: true,
-  fileManager: 'File Explorer'
+  fileManager: '文件资源管理器'
 }
 
 const labels = (ctx: TabMenuContext) => tabMenu(ctx, actions()).map((item) => (item === 'separator' ? '-' : item.label))
@@ -40,7 +40,7 @@ describe('tab context menu', () => {
       '关闭右侧标签页',
       '关闭所有标签页',
       '-',
-      '在 File Explorer 中显示',
+      '在文件资源管理器中显示',
       '在侧栏中定位',
       '-',
       '复制文件路径',
@@ -61,7 +61,7 @@ describe('tab context menu', () => {
 
   it('omits sidebar and relative-path entries for files outside the open folder', () => {
     const out = labels({ ...base, file: 'D:\\other\\a.md' })
-    expect(out).toContain('在 File Explorer 中显示')
+    expect(out).toContain('在文件资源管理器中显示')
     expect(out).not.toContain('在侧栏中定位')
     expect(out).not.toContain('复制相对路径')
     expect(labels({ ...base, root: null })).not.toContain('在侧栏中定位')
@@ -88,7 +88,7 @@ describe('tab context menu', () => {
     find(base, acts, '关闭其他标签页').run()
     find(base, acts, '关闭右侧标签页').run()
     find(base, acts, '关闭所有标签页').run()
-    find(base, acts, '在 File Explorer 中显示').run()
+    find(base, acts, '在文件资源管理器中显示').run()
     find(base, acts, '在侧栏中定位').run()
     find(base, acts, '复制文件路径').run()
     find(base, acts, '复制相对路径').run()

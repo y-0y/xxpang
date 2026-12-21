@@ -95,13 +95,19 @@
       : findTheme(options.theme === 'dark' ? app.settings.darkTheme : app.settings.lightTheme, options.theme === 'dark')
   )
 
+  let sheet: HTMLDialogElement | undefined = $state()
+  const invalidScale = $derived(options.format === 'pdf' &&
+    (!Number.isInteger(options.scale) || options.scale < 10 || options.scale > 200))
+
   function close() {
-    if (!busy) ui.exportTabId = null
+    if (busy) return
+    sheet?.close()
+    ui.exportTabId = null
   }
 
   async function run() {
     const id = ui.exportTabId
-    if (!id || busy) return
+    if (!id || busy || invalidScale) return
     const tab = tabs.meta(id)
     if (!tab?.markdown) {
       close()
@@ -157,7 +163,7 @@
         pdf: {
           pageSize: job.pageSize,
           landscape: job.landscape,
-          scale: Math.min(200, Math.max(10, job.scale)) / 100,
+          scale: job.format === 'pdf' ? job.scale / 100 : 1,
           margins: edgeToEdge ? 'none' : job.margins,
           background: job.background
         },
@@ -185,6 +191,7 @@
   <dialog
     class="sheet"
     aria-labelledby="export-title"
+    bind:this={sheet}
     use:showDialog
     oncancel={(event) => {
       event.preventDefault()
@@ -247,9 +254,9 @@
                 </div>
               </fieldset>
               <label class="field">
-                <span>缩放</span>
+                <span>缩放（10–200%）</span>
                 <span class="number">
-                  <input type="number" min="10" max="200" step="5" bind:value={options.scale} aria-label="缩放百分比" />
+                  <input type="number" min="10" max="200" step="1" required aria-invalid={invalidScale} bind:value={options.scale} aria-label="缩放百分比" />
                   <span aria-hidden="true">%</span>
                 </span>
               </label>
@@ -318,7 +325,7 @@
 
       <footer class="buttons">
         <button type="button" class="btn" onclick={close} disabled={busy}>取消</button>
-        <button type="submit" class="btn primary" disabled={busy || !tabs.active}>
+        <button type="submit" class="btn primary" disabled={busy || !tabs.active || invalidScale}>
           {busy ? '正在导出…' : `导出 ${selectedFormat.label}…`}
         </button>
       </footer>
@@ -581,6 +588,8 @@
     color: var(--text-primary);
     background: transparent;
   }
+
+  .number:has(input[aria-invalid="true"]) { outline: 2px solid var(--danger); }
 
   .number:focus-within {
     outline: 3px solid var(--focus-ring);

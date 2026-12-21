@@ -18,6 +18,7 @@ import {
   renameEntry,
   statEntry,
   validateName,
+  restoreNote,
   writeTextFile
 } from './fs-service'
 
@@ -32,6 +33,12 @@ afterEach(async () => {
 })
 
 describe('text encoding', () => {
+  it('strips only the encoding signature when viewing UTF-8 and UTF-16', () => {
+    for (const encoding of ['utf8', 'utf16le'] as const) {
+      expect(decodeForViewing(Buffer.from('\uFEFF\uFEFFtext', encoding)).text).toBe('\uFEFFtext')
+    }
+  })
+
   it('strips and reports a UTF-8 BOM and detects CRLF', () => {
     const decoded = decodeText(Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('a\r\nb\r\n')]))
     expect(decoded).toEqual({ text: 'a\r\nb\r\n', eol: '\r\n', bom: true })
@@ -291,7 +298,18 @@ describe('moveEntry', () => {
     expect(await fs.readFile(join(dir, 'b', 'note.md'), 'utf8')).toBe('theirs')
     const moved = await moveEntry(join(dir, 'note.md'), join(dir, 'b'), { keepBoth: true })
     expect(moved).toBe(join(dir, 'b', 'note (2).md'))
+    await expect(moveEntry(moved, dir, { originalName: '../note.md' })).rejects.toMatchObject({ code: 'EINVAL' })
+    expect(await moveEntry(moved, dir, { originalName: 'note.md' })).toBe(join(dir, 'note.md'))
     expect(await fs.readFile(join(dir, 'b', 'note.md'), 'utf8')).toBe('theirs')
+  })
+
+  it('restores the original note without overwriting replacements or leaving the notes folder', async () => {
+    await setup()
+    const path = join(dir, '恢复.md')
+    await restoreNote(dir, path, '甲\r\n乙', true)
+    await expect(restoreNote(dir, path, 'changed', false)).rejects.toMatchObject({ code: 'EEXIST' })
+    expect(await fs.readFile(path, 'utf8')).toBe('\uFEFF甲\r\n乙')
+    await expect(restoreNote(dir, join(dir, 'b', 'other.md'), '', false)).rejects.toMatchObject({ code: 'EINVAL' })
   })
 
   it('copies, including into the same folder', async () => {

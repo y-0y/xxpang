@@ -4,8 +4,9 @@
  * like any Markdown file and saves itself. Storage: see src/main/notes.ts.
  */
 import { notePreview, noteTitle, type NoteSummary } from '../../../shared/notes'
+import { tick } from 'svelte'
 import { call, errorMessage } from '../lib/api'
-import { samePath } from '../lib/paths'
+import { basename, samePath } from '../lib/paths'
 import { app } from './app.svelte'
 import { tabs } from './tabs.svelte'
 import { ui, type MenuEntry } from './ui.svelte'
@@ -67,17 +68,46 @@ class NotesStore {
   }
 
   async setPinned(path: string, pinned: boolean): Promise<void> {
-    await call('notes:pin', path, pinned)
-    await this.refresh()
+    try {
+      await call('notes:pin', path, pinned)
+      await this.refresh()
+      await tick()
+      if (document.activeElement === document.body || document.activeElement?.closest('.notes-panel, [role=menu]')) {
+        document.querySelector<HTMLElement>(`.note[data-path="${CSS.escape(path)}"]`)?.focus()
+      }
+    } catch (error) {
+      ui.toast('无法更新置顶状态：' + errorMessage(error), 'error')
+    }
   }
 
-  /** Closes the note's tab (asking about unsaved edits), then moves it to the Recycle Bin. */
+  private async restore(path: string, text: string, bom: boolean, pinned: boolean): Promise<void> {
+    try {
+      await call('notes:restore', path, text, bom)
+      await this.refresh()
+      if (pinned) await this.setPinned(path, true)
+      ui.toast('备忘录已还原。', 'success')
+    } catch (error) {
+      ui.toast('未能还原备忘录：' + errorMessage(error), 'error')
+    }
+  }
+
   async remove(path: string): Promise<void> {
+    const note = this.shown.find(item => samePath(item.path, path))
+    const title = note?.title || basename(path)
+    if (!await ui.confirm({
+      message: `将“${title}”移到回收站？`,
+      detail: '删除后可通过通知撤销，也可以从系统回收站还原。',
+      confirmLabel: '移到回收站',
+      danger: true
+    })) return
     const tab = tabs.findByPath(path)
     if (tab && !(await tabs.close(tab.id))) return
     try {
+      const { text, bom } = await call('fs:read', path)
       await call('fs:trash', path)
-      ui.toast('备忘录已移到回收站。', 'success')
+      ui.toast(`已将“${title}”移到回收站。`, 'success', 8000, {
+        label: '撤销', run: () => void this.restore(path, text, bom, note?.pinned ?? false)
+      })
     } catch (error) {
       ui.toast(`无法删除备忘录：${errorMessage(error)}`, 'error')
     }
@@ -100,7 +130,7 @@ class NotesStore {
       { label: '打开', run: () => void this.open(note.path) },
       { label: note.pinned ? '取消置顶' : '置顶备忘录', run: () => void this.setPinned(note.path, !note.pinned) },
       'separator',
-      { label: '在资源管理器中显示', run: () => void call('shell:reveal', note.path) },
+      { label: '在文件资源管理器中显示', run: () => void call('shell:reveal', note.path) },
       { label: '删除', danger: true, run: () => void this.remove(note.path) }
     ]
   }

@@ -967,7 +967,7 @@
               </div>
               <div class="row">
                 <span class="label">配置文件夹<small>包括背景图片库与会话记录</small></span>
-                <button class="btn" onclick={revealConfig}>在文件管理器中显示</button>
+                <button class="btn" onclick={revealConfig}>在文件资源管理器中显示</button>
               </div>
             </div>
             <div class="related">

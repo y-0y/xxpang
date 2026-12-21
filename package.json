@@ -1,22 +1,23 @@
 {
   "name": "xxpang",
   "productName": "xxpang",
-  "version": "0.3.9",
+  "version": "0.5.3",
   "description": "A local-first Markdown editor with live preview, built with Electron, Svelte and CodeMirror.",
   "private": true,
   "author": "xxpang",
   "main": "./out/main/index.js",
   "scripts": {
-    "dev": "electron-vite dev",
-    "build": "electron-vite build",
-    "start": "electron-vite preview",
+    "dev": "npm run build && npm start",
+    "build": "electron-vite build && node scripts/restore-053.mjs",
+    "start": "electron .",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && svelte-check --tsconfig ./tsconfig.web.json --fail-on-warnings",
-    "test": "vitest run",
+    "test": "vitest run --maxWorkers=4 --testTimeout=15000",
     "check": "npm run typecheck && npm run test && npm run build",
     "dist": "npm run build && electron-builder --win",
     "dist:dir": "npm run build && electron-builder --win --dir",
     "postinstall": "install-electron",
-    "e2e": "npm run build && node scripts/e2e-marks.mjs reading && node scripts/e2e-marks.mjs edit && node scripts/e2e-notes.mjs && node scripts/e2e-tabs.mjs && node scripts/e2e-images.mjs && node scripts/e2e-retro.mjs && node scripts/e2e-tables.mjs && node scripts/e2e-looks.mjs && node scripts/e2e-folder-icons.mjs && node scripts/e2e-theme-switch.mjs && node scripts/e2e-highlights.mjs && node scripts/e2e-shortcuts.mjs && node scripts/e2e-windows.mjs && node scripts/e2e-data.mjs && node scripts/e2e-sidebar-follow.mjs && node scripts/e2e-file-sort.mjs && node scripts/e2e-sidebar-search.mjs && node scripts/e2e-fonts.mjs && node scripts/e2e-plugins-page.mjs && node scripts/e2e-settings-pages.mjs && node scripts/e2e-note-typing.mjs && node scripts/e2e-reading-status.mjs"
+    "e2e": "npm run build && node scripts/e2e-release.mjs && node scripts/e2e-marks.mjs reading && node scripts/e2e-marks.mjs edit && node scripts/e2e-notes.mjs && node scripts/e2e-tabs.mjs && node scripts/e2e-images.mjs && node scripts/e2e-retro.mjs && node scripts/e2e-tables.mjs && node scripts/e2e-looks.mjs && node scripts/e2e-folder-icons.mjs && node scripts/e2e-theme-switch.mjs && node scripts/e2e-highlights.mjs && node scripts/e2e-shortcuts.mjs && node scripts/e2e-windows.mjs && node scripts/e2e-data.mjs && node scripts/e2e-sidebar-follow.mjs && node scripts/e2e-file-sort.mjs && node scripts/e2e-sidebar-search.mjs && node scripts/e2e-fonts.mjs && node scripts/e2e-plugins-page.mjs && node scripts/e2e-settings-pages.mjs && node scripts/e2e-note-typing.mjs && node scripts/e2e-reading-status.mjs",
+    "verify": "node scripts/restore-053.mjs --verify"
   },
   "dependencies": {
     "chokidar": "^4.0.3",

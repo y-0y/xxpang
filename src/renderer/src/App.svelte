@@ -113,12 +113,16 @@
     untrack(() => tabs.view?.requestMeasure())
   })
 
+  let previousTabId: string | null = null
   // The sidebar follows the document in front: a note shows the notes list,
   // a workspace file the file tree. Only a tab change switches it, so the
   // ribbon's 备忘录 button can still browse notes beside a file.
   $effect(() => {
     const path = tabs.fileOf(tabs.active)
+    const closed = previousTabId && !untrack(() => tabs.meta(previousTabId!))
+    previousTabId = tabs.activeId
     void workspace.opened
+    if (closed && untrack(() => app.sidebarView === 'notes')) return
     untrack(() => {
       const { view } = sidebarFor(path, { root: workspace.root, notesDir: app.notesDir })
       if (!view || view === app.sidebarView) return
@@ -235,7 +239,7 @@
       </button>
     </div>
   {/if}
-  <div class="workbench" class:sidebar-floating={app.sidebarFloating} inert={ui.settingsOpen || ui.imagePreviewOpen}>
+  <div class="workbench" class:narrow-split={app.sidebarFloating && app.sidebarVisible} inert={ui.settingsOpen || ui.imagePreviewOpen}>
     <Ribbon />
     {#if app.sidebarVisible}
       {#if app.sidebarView === 'notes'}
@@ -353,12 +357,22 @@
     height: 100%;
   }
 
-  .workbench.sidebar-floating > :global(:is(.sidebar, .notes-panel)) {
-    position: absolute;
-    inset: 0 auto 0 var(--ribbon-width);
-    z-index: 6;
-    box-shadow: var(--shadow-popover);
+  .workbench.narrow-split {
+    display: grid;
+    grid-template-columns: var(--ribbon-width) auto minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
   }
+
+  .narrow-split > :global(.ribbon) { grid-area: 1 / 1 / -1 / 2; }
+  .narrow-split > :global(:is(.sidebar, .notes-panel)) {
+    position: absolute; inset: 0 auto 0 0; z-index: 9; box-shadow: var(--shadow-popover); background: var(--bg-sidebar-solid);
+    grid-area: 2 / 2 / 3 / -1;
+    min-height: 0;
+  }
+  .narrow-split .column { display: contents; }
+  .narrow-split .column > :global(.toolbar) { grid-area: 1 / 2 / 2 / -1; }
+  .narrow-split .content { grid-area: 2 / 2 / 3 / -1; min-width: 0; }
+  .narrow-split .column > :global(.statusbar) { grid-area: 3 / 2 / 4 / -1; }
 
   .column {
     display: flex;

@@ -48,7 +48,7 @@ export function tabMenu(ctx: TabMenuContext, act: TabMenuActions): MenuEntry[] {
   if (file) {
     if (act.openInWindow) entries.push({ label: '在新窗口打开', run: act.openInWindow })
     const inFolder = root !== null && isInside(file, root)
-    entries.push({ label: `在 ${ctx.fileManager} 中显示`, run: () => act.reveal(file) })
+    entries.push({ label: `在${ctx.fileManager}中显示`, run: () => act.reveal(file) })
     if (inFolder) entries.push({ label: '在侧栏中定位', run: () => act.revealInSidebar(file) })
     entries.push('separator', { label: '复制文件路径', run: () => act.copyText(file, '已复制文件路径') })
     if (inFolder) {

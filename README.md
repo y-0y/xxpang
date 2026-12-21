@@ -1,4 +1,6 @@
-# xxpang
+# xxpang 0.5.3
+
+本地恢复版保留 0.5.1 界面。请使用 `npm run build` 构建。部分模块依赖[发布差异补丁](recovery/0.5.3/README.md)，单独运行 electron-vite 会漏掉这些修复。
 
 A local-first Markdown editor with live preview, built with Electron, Svelte 5 and CodeMirror 6. Its architecture follows the design ideas of [Moeka](https://github.com/MoekaProject/moeka), reimplemented from scratch for a web-technology stack.
 
@@ -8,8 +10,9 @@ Node.js 24 LTS is recommended. Supported versions: 22.13+ on Node 22, Node 24, o
 
 ```sh
 npm ci             # installs from the lockfile and downloads Electron
-npm run dev        # development, with hot reload
+npm run dev        # build the recovered version and launch Electron
 npm run build      # production build into out/
+npm run verify     # compare the unmodified build with the 0.5.3 release
 npm start          # run the production build
 npm run check      # type checks + unit tests + build
 npm run dist       # Windows installer: dist\xxpang Setup <version>.exe

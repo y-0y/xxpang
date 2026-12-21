@@ -26,7 +26,8 @@ export function codeTokens(code: CodePalette): ThemeTokens {
 }
 
 export function deriveTokens(spec: ThemeSpec): ThemeTokens {
-  const { background: bg, text, accent, dark, retro } = spec
+  const { background: bg, text, dark, retro } = spec
+  const accent = spec.accentInk ?? spec.accent
   const ink = dark ? '#ffffff' : '#000000'
   // Keep small labels muted while meeting 4.5:1 on all standard panels.
   const surfaces = [bg, spec.sidebar, spec.toolbar, spec.elevated]
@@ -80,7 +81,7 @@ export function deriveTokens(spec: ThemeSpec): ThemeTokens {
     '--bg-toolbar-solid': spec.toolbar,
     '--bg-elevated': spec.elevated,
     // Translucent material for popovers, menus and sheets (with backdrop blur).
-    '--bg-popover': withAlpha(spec.elevated, dark ? 0.96 : 0.95),
+    '--bg-popover': spec.elevated,
     '--bg-hover': withAlpha(ink, dark ? 0.08 : 0.05),
     '--bg-active': withAlpha(ink, dark ? 0.13 : 0.08),
     '--bg-selected-muted': withAlpha(ink, dark ? 0.16 : 0.1),
@@ -102,10 +103,12 @@ export function deriveTokens(spec: ThemeSpec): ThemeTokens {
     '--text-tertiary': tertiary,
     '--text-bright': spec.bright,
     '--text-accent': accent,
-    '--text-on-accent': readableOn(accent),
+    '--text-on-accent': readableOn(spec.accent),
+    '--accent-fill': spec.accent,
+    '--accent-edge': spec.accentInk ? '#929597' : 'transparent',
 
     '--accent': accent,
-    '--accent-hover': mix(ink, accent, 0.1),
+    '--accent-hover': mix(ink, spec.accent, 0.1),
     '--accent-soft': withAlpha(accent, dark ? 0.22 : 0.12),
     '--danger': spec.danger,
     '--danger-fill': dangerFill,
@@ -145,6 +148,7 @@ export function deriveTokens(spec: ThemeSpec): ThemeTokens {
     '--list-marker': md.listMarker,
     '--quote-bar': mix(spec.muted, bg, dark ? 0.45 : 0.35),
     '--checkbox': spec.success,
+    '--checkbox-check': readableOn(spec.success),
     '--line-highlight': withAlpha(accent, dark ? 0.09 : 0.06),
     '--hr': spec.rule ?? spec.border,
 

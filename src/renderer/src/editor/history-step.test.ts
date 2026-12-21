@@ -1,11 +1,11 @@
 import { history } from '@codemirror/commands'
-import { EditorState } from '@codemirror/state'
+import { Compartment, EditorState } from '@codemirror/state'
 import { describe, expect, it } from 'vitest'
 import type { EditorView } from '@codemirror/view'
-import { historyStep, readingLock, runHistoryStep } from './history-step'
+import { historyStep, readingHistory, readingLock, runHistoryStep } from './history-step'
 
 function reading(doc: string) {
-  return EditorState.create({ doc, extensions: [history(), readingLock.of(EditorState.readOnly.of(true))] })
+  return EditorState.create({ doc, extensions: [history(), readingHistory, readingLock.of(EditorState.readOnly.of(true))] })
 }
 
 function apply(state: EditorState, dir: 'undo' | 'redo') {
@@ -34,6 +34,17 @@ describe('historyStep', () => {
     expect(calls[0]).toHaveLength(1)
     expect(Array.isArray(calls[0][0])).toBe(true)
     expect((calls[0][0] as { state: EditorState }[]).at(-1)!.state.doc.toString()).toBe('读 Spark')
+  })
+
+  it('protects edits and redo history from before reading mode', () => {
+    const mode = new Compartment()
+    const start = EditorState.create({ doc: 'A', extensions: [history(), mode.of([])] })
+    const edited = start.update({ changes: { from: 1, insert: 'B' } }).state
+    for (const state of [edited, apply(edited, 'undo')!]) {
+      const locked = state.update({ effects: mode.reconfigure([readingHistory, readingLock.of(EditorState.readOnly.of(true))]) }).state
+      expect(historyStep(locked, 'undo')).toBeNull()
+      expect(historyStep(locked, 'redo')).toBeNull()
+    }
   })
 
   it('works on an editable document and returns null when there is nothing to undo', () => {

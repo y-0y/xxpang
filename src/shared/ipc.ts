@@ -191,6 +191,7 @@ export const TAB_DRAG_TYPE = 'application/x-xxpang-markdown-tab'
 
 /** A Markdown tab's unsaved buffer and the disk version it was based on. */
 export interface MarkdownTabTransfer {
+  recovered?: Pick<DraftContent, 'sourcePath' | 'title'>
   path: string | null
   title: string
   mode: DocumentMode
@@ -274,6 +275,7 @@ export interface InvokeMap {
   'notes:dir': { args: []; result: string }
   'notes:list': { args: []; result: NoteSummary[] }
   'notes:create': { args: []; result: string }
+  'notes:restore': { args: [path: string, text: string, bom: boolean]; result: void }
   'notes:pin': { args: [path: string, pinned: boolean]; result: void }
   'reading-status:list': { args: []; result: ReadingStatusMap }
   'reading-status:set': { args: [path: string, status: ReadingStatus | null]; result: void }
@@ -283,7 +285,7 @@ export interface InvokeMap {
   /** Moves or copies an entry into a folder; returns its new path. */
   /** Saves image bytes in a folder (created if needed), numbering on a clash; returns the path. */
   'fs:save-image': { args: [dir: string, name: string, data: Uint8Array]; result: string }
-  'fs:move': { args: [path: string, dir: string, options: { copy: boolean; keepBoth: boolean }]; result: string }
+  'fs:move': { args: [path: string, dir: string, options: { copy: boolean; keepBoth: boolean; originalName?: string }]; result: string }
   'dialog:open-folder': { args: []; result: string | null }
   'dialog:open-files': { args: [defaultDir: string | null, kind?: OpenFileKind]; result: string[] }
   'dialog:open-images': { args: [defaultDir: string | null]; result: string[] }
@@ -395,6 +397,7 @@ export const INVOKE_CHANNELS = [
   'notes:dir',
   'notes:list',
   'notes:create',
+  'notes:restore',
   'notes:pin',
   'reading-status:list',
   'reading-status:set',

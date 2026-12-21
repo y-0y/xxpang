@@ -20,6 +20,7 @@
   let input: HTMLInputElement | undefined = $state()
   let list: HTMLDivElement | undefined = $state()
 
+  let opener: HTMLElement | null = null
   const request = $derived(ui.picker)
 
   $effect(() => {
@@ -29,6 +30,7 @@
   })
 
   async function load(req: PickerRequest) {
+    if (document.activeElement !== input) opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
     query = ''
     index = 0
     found = []
@@ -136,17 +138,22 @@
     return out
   }
 
+  function dismiss() {
+    ui.closePicker()
+    if (document.activeElement === input || document.activeElement === document.body) opener?.focus({ preventScroll: true })
+  }
+
   function pick(i: number) {
     const req = request
     const result = results[i]
     if (!req || !result) return
-    ui.closePicker()
+    dismiss()
     req.onPick(result.item)
   }
 
   function cancel() {
     const req = request
-    ui.closePicker()
+    dismiss()
     req?.onCancel?.()
   }
 
@@ -185,7 +192,7 @@
     class="overlay"
     role="presentation"
     onmousedown={(event) => {
-      if (event.target === event.currentTarget) cancel()
+      if (event.target === event.currentTarget) { event.preventDefault(); cancel() }
     }}
   >
     <div class="picker material" role="dialog" aria-label={request.placeholder} transition:fly={{ y: -6, duration: motion(140) }}>

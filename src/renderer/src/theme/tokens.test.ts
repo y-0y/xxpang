@@ -6,7 +6,7 @@ import { deriveTokens } from './tokens'
 describe('themes', () => {
   it('offers the curated light and dark themes', () => {
     expect(THEMES.filter((theme) => !theme.dark).map((theme) => theme.id)).toEqual([
-      'sage', 'wasp-light', 'retroma-light', 'sujian-light', 'sakura-cream'
+      'sage', 'wasp-light', 'retroma-light', 'sujian-light', 'sakura-cream', 'soft-white'
     ])
     expect(THEMES.filter((theme) => theme.dark).map((theme) => theme.id)).toEqual([
       'slate', 'wasp', 'retroma', 'sujian', 'drafting'

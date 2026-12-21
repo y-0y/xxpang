@@ -6,9 +6,9 @@ import { THEMES } from './themes'
 import { deriveTokens } from './tokens'
 
 describe('accent colors', () => {
-  it('offers six soft, clearly different accents', () => {
+  it('offers seven soft, clearly different accents', () => {
     // Labels may evolve; saved selections keep working across upgrades.
-    expect(ACCENTS.map((item) => item.id)).toEqual(['sage', 'mist', 'lavender', 'rose', 'amber', 'graphite'])
+    expect(ACCENTS.map((item) => item.id)).toEqual(['sage', 'mist', 'lavender', 'rose', 'amber', 'graphite', 'soft-white'])
     for (const accent of ACCENTS) {
       expect(oklchChroma(accent.light), accent.id).toBeLessThanOrEqual(0.065)
       expect(oklchChroma(accent.dark), accent.id).toBeLessThanOrEqual(0.065)

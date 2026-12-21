@@ -1,12 +1,17 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte'
   import { fade, fly } from 'svelte/transition'
+  import { ApiError, errorMessage } from '../lib/api'
   import { motion } from '../lib/motion'
   import { ui, type PromptRequest } from '../state/ui.svelte'
 
   let value = $state('')
-  let input: HTMLInputElement | undefined = $state()
+  let opener: HTMLElement | null = null
+  let busy = $state(false)
   const request = $derived(ui.prompt)
+  let failure = $state('')
+  const error = $derived(failure || (value.trim() && request?.validate?.(value)) || '')
+  let input: HTMLInputElement | undefined = $state()
 
   $effect(() => {
     const req = request
@@ -14,6 +19,9 @@
   })
 
   async function open(req: PromptRequest) {
+    opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    failure = ''
+    busy = false
     value = req.value
     await tick()
     if (!input) return
@@ -22,10 +30,31 @@
     input.setSelectionRange(start, end)
   }
 
-  function submit(event: SubmitEvent) {
+  function close(value: string | null) {
+    if (busy) return
+    ui.closePrompt(value)
+    opener?.focus({ preventScroll: true })
+  }
+
+  async function submit(event: SubmitEvent) {
     event.preventDefault()
     const trimmed = value.trim()
-    if (trimmed) ui.closePrompt(trimmed)
+    const req = request
+    if (!req || !trimmed || busy || error) return
+    busy = true
+    let result: string
+    try {
+      result = req.submit ? await req.submit(trimmed) : trimmed
+    } catch (cause) {
+      if (req !== ui.prompt) return
+      failure = cause instanceof ApiError && ['EPERM', 'EACCES'].includes(cause.code)
+        ? '没有写入权限，请检查文件夹权限。' : errorMessage(cause)
+      input?.focus()
+      return
+    } finally {
+      if (req === ui.prompt) busy = false
+    }
+    if (req === ui.prompt) close(result)
   }
 
   function onKeydown(event: KeyboardEvent) {
@@ -39,7 +68,7 @@
     if (event.key !== 'Escape') return
     event.preventDefault()
     event.stopPropagation()
-    ui.closePrompt(null)
+    close(null)
   }
 </script>
 
@@ -49,7 +78,7 @@
     role="presentation"
     transition:fade={{ duration: motion(120) }}
     onmousedown={(event) => {
-      if (event.target === event.currentTarget) ui.closePrompt(null)
+      if (event.target === event.currentTarget) { event.preventDefault(); close(null) }
     }}
   >
     <div role="dialog" aria-modal="true" aria-labelledby="prompt-heading" class="prompt-sheet material" onkeydown={onKeydown} tabindex="-1" transition:fly={{ y: -16, duration: motion(180) }}>
@@ -59,13 +88,18 @@
           id="prompt-input"
           bind:this={input}
           bind:value
+          readonly={busy}
+          aria-invalid={!!error}
+          aria-describedby={error ? 'prompt-error' : undefined}
+          oninput={() => failure = ''}
           placeholder={request.placeholder}
           spellcheck="false"
           autocomplete="off"
         />
+        {#if error}<div id="prompt-error" role="alert">{error}</div>{/if}
         <div class="buttons">
-          <button type="button" class="btn" onclick={() => ui.closePrompt(null)}>取消</button>
-          <button type="submit" class="btn primary" disabled={!value.trim()}>{request.confirmLabel}</button>
+          <button type="button" class="btn" disabled={busy} onclick={() => close(null)}>取消</button>
+          <button type="submit" class="btn primary" disabled={busy || !!error || !value.trim()}>{request.confirmLabel}</button>
         </div>
       </form>
     </div>
@@ -90,7 +124,7 @@
     gap: 12px;
     align-self: flex-start;
     width: min(400px, calc(100vw - 48px));
-    padding: 18px 18px 16px;
+    padding: 16px;
     border-radius: var(--radius-lg);
   }
 
@@ -118,6 +152,8 @@
   input:focus {
     box-shadow: 0 0 0 3.5px var(--focus-ring);
   }
+
+  #prompt-error { color: var(--danger); font-size: 13px; overflow-wrap: anywhere; }
 
   .buttons {
     display: flex;

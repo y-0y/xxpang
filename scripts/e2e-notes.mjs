@@ -249,8 +249,15 @@ try {
   const target = await evaluate(`(() => { const b = [...document.querySelectorAll('.note')].find((e) => e.textContent.includes('上周的会议')); const r = b.getBoundingClientRect(); return { x: r.left + 40, y: r.top + r.height / 2 } })()`)
   await click(target, 'right')
   check('menu offers delete', await menuItem('删除'))
+  await sleep(250)
+  check('delete defaults to cancel', await evaluate("document.activeElement?.dataset.id === 'cancel'"))
+  await click(await rectOf('button.choice[data-id="ok"]'))
   await sleep(1200)
   check('deleted note leaves the folder and the list', !existsSync(old) && !(await textOf('.note .title')).includes('上周的会议'))
+
+  await click(await rectOf('.toast .action'))
+  await sleep(650)
+  check('undo restores the deleted note', existsSync(old) && (await textOf('.note .title')).includes('上周的会议'))
 
   // 7. Back to the files.
   await click(await rectOf('.tool.notes'))
